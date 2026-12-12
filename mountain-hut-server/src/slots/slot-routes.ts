@@ -1,48 +1,16 @@
-import { coercedPositiveIdField } from "#src/shared/fields";
-import { sendRouteError, sendValidationError } from "#src/shared/errors";
 import type { FastifyPluginAsync } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
-import { z } from "zod";
 
+import { sendRouteError, sendValidationError } from "#src/shared/errors";
 import { requireStaff } from "#src/shared/hooks/require-role";
 import { SlotError, createSlot, getSlot, listSlots } from "./slots.ts";
 import { copyWeeklySchedule } from "./copy-week.ts";
-import { listSlotsQuerySchema } from "./slots-schema.ts";
-
-const time = z.iso.time({ precision: -1 }); // "HH:MM"
-
-const createSlotSchema = z
-  .object({
-    date: z.iso.date(),
-    from: time,
-    to: time,
-    // A slot can be created without tables: it then has 0 seats
-    tableIds: z.array(z.number().int().positive()).default([]),
-    menuIds: z.array(z.number().int().positive()).default([]),
-  })
-  .strict()
-  .refine((slot) => slot.from < slot.to, {
-    message: "'from' must be before 'to'",
-    path: ["to"],
-  })
-  .refine((slot) => new Set(slot.tableIds).size === slot.tableIds.length, {
-    message: "tableIds must not contain duplicates",
-    path: ["tableIds"],
-  })
-  .refine((slot) => new Set(slot.menuIds).size === slot.menuIds.length, {
-    message: "menuIds must not contain duplicates",
-    path: ["menuIds"],
-  });
-
-const slotParamsSchema = z.object({ id: coercedPositiveIdField });
-
-const copyWeekSchema = z
-  .object({
-    sourceWeekStart: z.iso.date(),
-    targetWeekStart: z.iso.date(),
-    weeks: z.number().int().min(1).max(12).default(1),
-  })
-  .strict();
+import {
+  copyWeekSchema,
+  createSlotSchema,
+  listSlotsQuerySchema,
+  slotParamsSchema,
+} from "./slots-schema.ts";
 
 export const slotRoutes: FastifyPluginAsync = async (server) => {
   const typed = server.withTypeProvider<ZodTypeProvider>();
