@@ -7,20 +7,9 @@ import { z } from "zod";
 import { requireStaff } from "#src/shared/hooks/require-role";
 import { SlotError, createSlot, getSlot, listSlots } from "./slots.ts";
 import { copyWeeklySchedule } from "./copy-week.ts";
-import { createTable, listTables } from "./tables.ts";
 import { listSlotsQuerySchema } from "./slots-schema.ts";
-import { StatusCodes } from "http-status-codes";
 
 const time = z.iso.time({ precision: -1 }); // "HH:MM"
-// MH-89: keep in sync with MAX_TABLE_SEATS in the client's AddTableForm
-const MAX_TABLE_SEATS = 20;
-
-const createTableSchema = z
-  .object({
-    code: z.string().trim().min(1).max(20),
-    seats: z.number().int().positive().max(MAX_TABLE_SEATS),
-  })
-  .strict();
 
 const createSlotSchema = z
   .object({
@@ -57,51 +46,6 @@ const copyWeekSchema = z
 
 export const slotRoutes: FastifyPluginAsync = async (server) => {
   const typed = server.withTypeProvider<ZodTypeProvider>();
-
-  typed.get(
-    "/tables",
-    {
-      schema: {
-        tags: ["Tables"],
-        summary: "List all tables",
-        // response: {
-        //   [StatusCodes.OK]: z.array(tableSchema),
-        // },
-      },
-    },
-    async () => listTables(),
-  );
-
-  typed.post(
-    "/tables",
-    {
-      preHandler: requireStaff,
-      schema: {
-        tags: ["Tables"],
-        summary: "Create a table",
-        description: "Roles: `EMPLOYEE`, `WARDEN`.",
-        // body: createTableSchema,
-        // response: {
-        //   [StatusCodes.CREATED]: tableSchema,
-        //   [StatusCodes.CONFLICT]: errorSchema,
-        // },
-      },
-    },
-    async (request, reply) => {
-      const parsed = createTableSchema.safeParse(request.body);
-
-      if (!parsed.success) {
-        return sendValidationError(reply, "Invalid request body", parsed.error.issues);
-      }
-
-      try {
-        const table = await createTable(parsed.data);
-        return reply.status(201).send(table);
-      } catch (error) {
-        return sendRouteError(request, reply, error, SlotError);
-      }
-    },
-  );
 
   typed.get(
     "/slots",
@@ -144,7 +88,11 @@ Copies slot times and existing table associations from a Monday-Sunday source we
     async (request, reply) => {
       const parsed = copyWeekSchema.safeParse(request.body);
       if (!parsed.success) {
-        return sendValidationError(reply, "Invalid request body", parsed.error.issues);
+        return sendValidationError(
+          reply,
+          "Invalid request body",
+          parsed.error.issues,
+        );
       }
       try {
         return reply.status(201).send(await copyWeeklySchedule(parsed.data));
@@ -172,7 +120,11 @@ Copies slot times and existing table associations from a Monday-Sunday source we
       const parsed = slotParamsSchema.safeParse(request.params);
 
       if (!parsed.success) {
-        return sendValidationError(reply, "Invalid path parameters", parsed.error.issues);
+        return sendValidationError(
+          reply,
+          "Invalid path parameters",
+          parsed.error.issues,
+        );
       }
 
       try {
@@ -204,7 +156,11 @@ Copies slot times and existing table associations from a Monday-Sunday source we
       const parsed = createSlotSchema.safeParse(request.body);
 
       if (!parsed.success) {
-        return sendValidationError(reply, "Invalid request body", parsed.error.issues);
+        return sendValidationError(
+          reply,
+          "Invalid request body",
+          parsed.error.issues,
+        );
       }
 
       try {

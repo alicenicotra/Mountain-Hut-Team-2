@@ -1,16 +1,8 @@
+import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+
 import { appendToGroup } from "#src/shared/collections";
 import { AppError } from "#src/shared/errors";
-import { nonCanceledReservation } from "../booking/repositories/booking-repository.ts";
-import {
-  and,
-  asc,
-  eq,
-  gte,
-  inArray,
-  lte,
-  sql,
-  type InferSelectModel,
-} from "drizzle-orm";
+import { nonCanceledReservation } from "#src/booking/repositories/booking-repository";
 
 import { db } from "#src/db/database";
 import {
@@ -21,7 +13,8 @@ import {
   timeSlotTable,
 } from "#src/db/schema";
 import { MenuRepository } from "#src/menus/menu-repository";
-import { isPastSlot, slotsOverlap, totalSeats } from "./slot-rules.ts";
+import { isPastSlot, slotsOverlap, totalSeats } from "#src/slots/slot-rules";
+import type { Table } from "#src/slots/tables/table-schema";
 
 export interface CreateSlotInput {
   date: string;
@@ -30,8 +23,6 @@ export interface CreateSlotInput {
   tableIds: number[];
   menuIds: number[];
 }
-
-export type Table = InferSelectModel<typeof tablesTable>;
 
 interface SlotTable {
   id: number;
@@ -101,10 +92,7 @@ async function loadSlotBookedSeats(slotIds: number[]) {
     })
     .from(reservationsTable)
     .where(
-      and(
-        inArray(reservationsTable.slotId, slotIds),
-        nonCanceledReservation(),
-      ),
+      and(inArray(reservationsTable.slotId, slotIds), nonCanceledReservation()),
     )
     .groupBy(reservationsTable.slotId, reservationsTable.tableId);
 
