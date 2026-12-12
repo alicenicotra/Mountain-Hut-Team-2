@@ -32,6 +32,7 @@ const mockSlots: TimeSlot[] = [
     totalSeats: 12,
     // Some seats already booked, so the occupancy bar has something to show
     tables: mockTables.slice(0, 4).map((t, i) => ({ ...t, booked: i === 0 ? t.seats : i === 2 ? 1 : 0 })),
+    menus: [],
   },
 ];
 
@@ -92,6 +93,7 @@ export async function createSlot(data: CreateSlotRequest): Promise<TimeSlot> {
       to: data.to,
       totalSeats: tables.reduce((sum, t) => sum + t.seats, 0),
       tables,
+      menus: [],
     };
     mockSlots.push(slot);
     return slot;

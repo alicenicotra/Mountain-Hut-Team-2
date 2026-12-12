@@ -23,7 +23,13 @@ vi.mock('../../../src/slots/api/slot-menus-api.ts', () => ({
 
 const TODAY = todayString() // the page opens on today
 
-function slot(id: number, from: string, to: string, tables: [string, number, number][]): TimeSlot {
+function slot(
+  id: number,
+  from: string,
+  to: string,
+  tables: [string, number, number][],
+  menus: TimeSlot["menus"] = [],
+): TimeSlot {
   return {
     id,
     date: TODAY,
@@ -31,11 +37,12 @@ function slot(id: number, from: string, to: string, tables: [string, number, num
     to,
     totalSeats: tables.reduce((sum, [, seats]) => sum + seats, 0),
     tables: tables.map(([code, seats, booked], i) => ({ id: id * 10 + i, code, seats, booked })),
+    menus,
   }
 }
 
 const SLOTS: TimeSlot[] = [
-  slot(1, '12:00', '14:00', [['T1', 2, 2], ['T2', 4, 2]]), // 4 of 6 booked
+  slot(1, '12:00', '14:00', [['T1', 2, 2], ['T2', 4, 2]], [{ id: 8, name: 'Hut Lunch', type: 'TEMPLATE' }]), // 4 of 6 booked
   slot(2, '19:00', '21:00', [['T3', 4, 4], ['T4', 2, 2]]), // full
   slot(3, '21:30', '22:30', []), // no tables
 ]
@@ -87,6 +94,17 @@ describe('EmployeeSlotsPage: booked slots', () => {
 
     expect(within(card).getByLabelText('T1: 2 of 2 seats booked')).toHaveTextContent('T1 · 2/2')
     expect(within(card).getByLabelText('T2: 2 of 4 seats booked')).toHaveTextContent('T2 · 2/4')
+  })
+
+  it('shows a menu management link scoped to that slot below its occupancy bar', async () => {
+    renderPage()
+    const card = await slotCard('12:00–14:00')
+
+    const occupancy = within(card).getByRole('meter', { name: '4 of 6 seats booked' })
+    const manageMenus = within(card).getByRole('link', { name: 'Manage slot menus' })
+    expect(manageMenus)
+      .toHaveAttribute('href', `/employee/slots/1/menus?date=${TODAY}&from=12%3A00&to=14%3A00`)
+    expect(occupancy.compareDocumentPosition(manageMenus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('shows a full slot with no seats available', async () => {

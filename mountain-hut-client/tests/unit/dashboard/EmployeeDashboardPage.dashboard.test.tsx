@@ -10,7 +10,14 @@ vi.mock('../../../src/dashboard/api/occupancy-api.ts', () => ({
   getOccupancy: vi.fn(),
 }))
 
-function slot(id: number, date: string, from: string, to: string, tables: [string, number, number][]): OccupancySlot {
+function slot(
+  id: number,
+  date: string,
+  from: string,
+  to: string,
+  tables: [string, number, number][],
+  menus: OccupancySlot["menus"] = [],
+): OccupancySlot {
   return {
     id,
     date,
@@ -18,13 +25,14 @@ function slot(id: number, date: string, from: string, to: string, tables: [strin
     to,
     totalSeats: tables.reduce((sum, [, seats]) => sum + seats, 0),
     tables: tables.map(([code, seats, booked], i) => ({ id: id * 10 + i, code, seats, booked })),
+    menus,
   }
 }
 
 // "Today" is Tuesday 15 December 2026
 const SLOTS: OccupancySlot[] = [
   slot(1, '2026-11-30', '12:00', '14:00', [['T1', 2, 2]]), // shown in the grid, but in November
-  slot(2, '2026-12-15', '12:00', '14:00', [['T1', 2, 2], ['T3', 4, 2]]),
+  slot(2, '2026-12-15', '12:00', '14:00', [['T1', 2, 2], ['T3', 4, 2]], [{ id: 9, name: 'Hut Lunch', type: 'TEMPLATE' }]),
   slot(3, '2026-12-15', '19:00', '21:00', [['T2', 2, 0]]),
   slot(4, '2026-12-16', '12:00', '14:00', [['T1', 2, 2]]),
   slot(5, '2026-12-17', '12:00', '14:00', [['T1', 2, 0]]),
@@ -98,6 +106,11 @@ describe('EmployeeDashboardPage', () => {
     expect(within(lunch).getByText('2 available')).toBeInTheDocument()
     expect(within(lunch).getByText('T1 · 2/2 booked')).toBeInTheDocument()
     expect(within(lunch).getByText('T3 · 2/4 booked')).toBeInTheDocument()
+    const occupancy = within(lunch).getByRole('meter', { name: '4 of 6 seats booked' })
+    const manageMenus = within(lunch).getByRole('link', { name: 'Manage slot menus' })
+    expect(manageMenus)
+      .toHaveAttribute('href', '/employee/slots/2/menus?date=2026-12-15&from=12%3A00&to=14%3A00')
+    expect(occupancy.compareDocumentPosition(manageMenus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('changes the details when another day is clicked', async () => {

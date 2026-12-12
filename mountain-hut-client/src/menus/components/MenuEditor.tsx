@@ -17,11 +17,30 @@ interface MenuEditorProps {
   dishes: Dish[];
   onSave: (name: string, dishIds: number[]) => Promise<void>;
   onNewDish: () => void;
+  createCopy?: boolean;
+  title?: string;
+  description?: string;
+  saveLabel?: string;
+  onDelete?: () => void;
+  deleteLabel?: string;
+  deleteDisabled?: boolean;
 }
 
-export default function MenuEditor({ menu, dishes, onSave, onNewDish }: MenuEditorProps) {
-  // A modified menu is always saved as a new menu: templates are never overwritten.
-  const [name, setName] = useState(menu ? `${menu.name} (custom)` : "");
+export default function MenuEditor({
+  menu,
+  dishes,
+  onSave,
+  onNewDish,
+  createCopy = true,
+  title,
+  description,
+  saveLabel,
+  onDelete,
+  deleteLabel = "Delete menu",
+  deleteDisabled = false,
+}: MenuEditorProps) {
+  // The Manage menus page creates a copy; slot editing opts into scoped updates.
+  const [name, setName] = useState(menu ? (createCopy ? `${menu.name} (custom)` : menu.name) : "");
   const [courses, setCourses] = useState<(number | null)[]>(() => initialCourses(menu));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,10 +75,14 @@ export default function MenuEditor({ menu, dishes, onSave, onNewDish }: MenuEdit
           <Icon name={menu ? "pencil" : "plus"} className="w-6 h-6" />
         </span>
         <div>
-        <h2 className="text-xl font-semibold text-stone-900">{menu ? `Customize ${menu.name}` : "New menu"}</h2>
-        <p className="mt-0.5 text-base text-stone-600">
-          {menu ? "Create a custom copy. The original menu will remain unchanged." : "Choose a name and dishes for the new menu."}
-        </p>
+          <h2 className="text-xl font-semibold text-stone-900">
+            {title ?? (menu ? `Customize ${menu.name}` : "New menu")}
+          </h2>
+          <p className="mt-0.5 text-base text-stone-600">
+            {description ?? (menu
+              ? "Create a custom copy. The original menu will remain unchanged."
+              : "Choose a name and dishes for the new menu.")}
+          </p>
         </div>
       </div>
 
@@ -129,9 +152,22 @@ export default function MenuEditor({ menu, dishes, onSave, onNewDish }: MenuEdit
       )}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 pt-4">
         <span className="text-base text-stone-600"><span className="text-2xl font-semibold text-stone-900">{selected.length}</span> selected {selected.length === 1 ? "dish" : "dishes"}</span>
-        <button type="submit" disabled={!valid || saving} className={primaryButton}>
-          {saving ? "Saving…" : menu ? "Save as custom menu" : "Create menu"}
-        </button>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {onDelete && (
+            <button
+              type="button"
+              disabled={saving || deleteDisabled}
+              onClick={onDelete}
+              className="inline-flex items-center gap-2 rounded-lg border border-red-300 px-4 py-2.5 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Icon name="trash" className="w-4 h-4" />
+              {deleteLabel}
+            </button>
+          )}
+          <button type="submit" disabled={!valid || saving || deleteDisabled} className={primaryButton}>
+            {saving ? "Saving…" : saveLabel ?? (menu ? "Save as custom menu" : "Create menu")}
+          </button>
+        </div>
       </div>
       {error && (
         <Notice>

@@ -10,6 +10,7 @@ function slot(tables: SlotTable[]): TimeSlot {
     to: '14:00',
     totalSeats: tables.reduce((sum, table) => sum + table.seats, 0),
     tables,
+    menus: [],
   }
 }
 

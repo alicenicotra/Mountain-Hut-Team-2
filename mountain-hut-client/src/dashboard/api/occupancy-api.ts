@@ -51,7 +51,7 @@ function mockOccupancy(from: string, to: string): OccupancySlot[] {
           : seed % 5 === 0
             ? MOCK_TABLES.map((t) => ({ ...t, booked: t.seats })) // full
             : mockTables(seed + id);
-      slots.push({ id: id++, date, from: start, to: end, totalSeats: 12, tables });
+      slots.push({ id: id++, date, from: start, to: end, totalSeats: 12, tables, menus: [] });
     }
   }
   return slots;

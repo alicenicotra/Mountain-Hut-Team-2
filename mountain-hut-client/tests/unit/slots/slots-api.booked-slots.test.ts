@@ -29,6 +29,7 @@ describe('slots API: slots of a day', () => {
           { id: 1, code: 'T1', seats: 2, booked: 0 },
           { id: 2, code: 'T2', seats: 4, booked: 3 },
         ],
+        menus: [{ id: 4, name: 'Hut Lunch', type: 'TEMPLATE' }],
       },
     ]
     const fetchMock = vi.fn().mockResolvedValue(fakeResponse(200, slots))
