@@ -1,16 +1,25 @@
 import type { FastifyPluginAsync } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 
+import { z } from "zod";
+
+import { menuSchema } from "#src/menus/menu-schema";
 import { sendRouteError, sendValidationError } from "#src/shared/errors";
 import { requireStaff } from "#src/shared/hooks/require-role";
+import { errorSchema } from "#src/shared/schemas";
 import { SlotError, createSlot, getSlot, listSlots } from "./slots.ts";
 import { copyWeeklySchedule } from "./copy-week.ts";
+import { customizeSlotMenu, getSlotMenus, removeSlotMenu } from "./slot-menus.ts";
 import {
   copyWeekSchema,
   createSlotSchema,
+  customizeSlotMenuSchema,
   listSlotsQuerySchema,
+  slotIdParamsSchema,
+  slotMenuParamsSchema,
   slotParamsSchema,
 } from "./slots-schema.ts";
+import { StatusCodes } from "http-status-codes";
 
 export const slotRoutes: FastifyPluginAsync = async (server) => {
   const typed = server.withTypeProvider<ZodTypeProvider>();
@@ -137,6 +146,66 @@ Copies slot times and existing table associations from a Monday-Sunday source we
       } catch (error) {
         return sendRouteError(request, reply, error, SlotError);
       }
+    },
+  );
+
+  typed.get(
+    "/slots/:slotId/menus",
+    {
+      schema: {
+        tags: ["Slots"],
+        summary: "List the menus assigned to a given slot.",
+        params: slotIdParamsSchema,
+        response: {
+          [StatusCodes.OK]: z.array(menuSchema),
+          [StatusCodes.NOT_FOUND]: errorSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const menus = await getSlotMenus(request.params.slotId);
+      return reply.status(StatusCodes.OK).send(menus);
+    },
+  );
+
+  typed.post(
+    "/slots/:slotId/menus/:menuId",
+    {
+      preHandler: requireStaff,
+      schema: {
+        tags: ["Slots"],
+        summary: "Customize a menu for a single slot (copy-on-write)",
+        description:
+          "Roles: `EMPLOYEE`, `WARDEN`. Creates a new EXTRAORDINARY menu for the given slot without affecting other slots sharing the original menu.",
+        params: slotMenuParamsSchema,
+        body: customizeSlotMenuSchema,
+      },
+    },
+    async (request, reply) => {
+      const menu = await customizeSlotMenu(
+        request.params.slotId,
+        request.params.menuId,
+        request.body,
+      );
+      return reply.status(StatusCodes.CREATED).send(menu);
+    },
+  );
+
+  typed.delete(
+    "/slots/:slotId/menus/:menuId",
+    {
+      preHandler: requireStaff,
+      schema: {
+        tags: ["Slots"],
+        summary: "Remove a menu from a single slot",
+        description:
+          "Roles: `EMPLOYEE`, `WARDEN`. Unlinks the menu from the given slot only, and deletes it if it is an unreferenced EXTRAORDINARY menu.",
+        params: slotMenuParamsSchema,
+      },
+    },
+    async (request, reply) => {
+      await removeSlotMenu(request.params.slotId, request.params.menuId);
+      return reply.status(StatusCodes.NO_CONTENT).send(null);
     },
   );
 };

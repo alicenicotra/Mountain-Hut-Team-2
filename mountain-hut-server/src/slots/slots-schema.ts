@@ -39,6 +39,26 @@ export const createSlotSchema = z
 
 export const slotParamsSchema = z.object({ id: coercedPositiveIdField });
 
+export const slotIdParamsSchema = z.object({
+  slotId: coercedPositiveIdField,
+});
+
+export const slotMenuParamsSchema = z.object({
+  slotId: coercedPositiveIdField,
+  menuId: coercedPositiveIdField,
+});
+
+export const customizeSlotMenuSchema = z
+  .object({
+    name: z.string().trim().min(1).optional(),
+    dishes: z
+      .array(z.number().int().positive())
+      .refine((dishes) => new Set(dishes).size === dishes.length, {
+        message: "dishes must not contain duplicates",
+      }),
+  })
+  .strict();
+
 export const copyWeekSchema = z
   .object({
     sourceWeekStart: z.iso.date(),
