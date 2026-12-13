@@ -22,6 +22,7 @@ export function pageTitle(pathname: string): string {
   if (pathname === "/") return APP_NAME;
   // "/booking/" is the same page as "/booking"
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
-  const title = TITLES[path] ?? "Page not found";
+  const title = TITLES[path] ??
+    (/^\/employee\/slots\/[^/]+\/menus$/.test(path) ? "Manage slot menus" : "Page not found");
   return `${title} · ${APP_NAME}`;
 }
