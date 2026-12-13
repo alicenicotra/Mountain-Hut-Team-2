@@ -18,6 +18,45 @@ export interface CustomizeSlotMenuInput {
   dishes: number[];
 }
 
+async function menuNameExists(
+  tx: DbExecutor,
+  name: string,
+  exceptId?: number,
+): Promise<boolean> {
+  const condition = exceptId === undefined
+    ? eq(menusTable.name, name)
+    : and(eq(menusTable.name, name), ne(menusTable.id, exceptId));
+  const [existing] = await tx
+    .select({ id: menusTable.id })
+    .from(menusTable)
+    .where(condition)
+    .limit(1);
+  return existing !== undefined;
+}
+
+async function requireUniqueMenuName(
+  tx: DbExecutor,
+  name: string,
+  exceptId?: number,
+): Promise<void> {
+  if (await menuNameExists(tx, name, exceptId)) {
+    throw new SlotError(409, "A menu with this name already exists");
+  }
+}
+
+async function replaceMenuDishes(
+  tx: DbExecutor,
+  menuId: number,
+  dishIds: number[],
+): Promise<void> {
+  await tx.delete(menuDishesTable).where(eq(menuDishesTable.menuId, menuId));
+  if (dishIds.length > 0) {
+    await tx.insert(menuDishesTable).values(
+      dishIds.map((dishId) => ({ menuId, dishId })),
+    );
+  }
+}
+
 async function cleanupOrphanedExtraordinaryMenu(
   tx: DbExecutor,
   menuId: number,
@@ -51,20 +90,34 @@ async function generateUniqueMenuName(
   const prefix = `${baseName} (${slot.date} ${slot.from})`;
   for (let attempt = 1; ; attempt += 1) {
     const candidate = attempt === 1 ? prefix : `${prefix} #${attempt}`;
-    const [existing] = await tx
-      .select({ id: menusTable.id })
-      .from(menusTable)
-      .where(eq(menusTable.name, candidate))
-      .limit(1);
-    if (!existing) {
-      return candidate;
-    }
+    if (!await menuNameExists(tx, candidate)) return candidate;
   }
 }
 
+async function resolveMenuName(
+  tx: DbExecutor,
+  inputName: string | undefined,
+  menu: { id: number; name: string },
+  slot: { date: string; from: string },
+  updateInPlace: boolean,
+): Promise<string> {
+  if (inputName === undefined) {
+    return updateInPlace
+      ? menu.name
+      : generateUniqueMenuName(tx, menu.name, slot);
+  }
+  if (!updateInPlace && inputName === menu.name) {
+    return generateUniqueMenuName(tx, menu.name, slot);
+  }
+  if (inputName === menu.name) return inputName;
+
+  await requireUniqueMenuName(tx, inputName, updateInPlace ? menu.id : undefined);
+  return inputName;
+}
+
 /**
- * Copy-on-write customization of a menu for a single slot.
- * Creates a new EXTRAORDINARY menu and swaps the slot's link to it.
+ * Customizes a menu for one slot without changing a shared menu.
+ * An unshared EXTRAORDINARY menu is updated in place; shared menus are copied.
  */
 export async function customizeSlotMenu(
   slotId: number,
@@ -102,18 +155,12 @@ export async function customizeSlotMenu(
         throw new SlotError(404, "Menu not found");
       }
 
-      const [assignment] = await tx
+      const assignments = await tx
         .select({ slotId: timeSlotMenuTable.slotId })
         .from(timeSlotMenuTable)
-        .where(
-          and(
-            eq(timeSlotMenuTable.slotId, slotId),
-            eq(timeSlotMenuTable.menuId, menuId),
-          ),
-        )
-        .limit(1);
+        .where(eq(timeSlotMenuTable.menuId, menuId));
 
-      if (!assignment) {
+      if (!assignments.some((assignment) => assignment.slotId === slotId)) {
         throw new SlotError(404, "Menu is not assigned to this slot");
       }
 
@@ -135,58 +182,58 @@ export async function customizeSlotMenu(
         }
       }
 
-      let newName: string;
-      if (input.name !== undefined) {
-        const [duplicate] = await tx
-          .select({ id: menusTable.id })
-          .from(menusTable)
-          .where(eq(menusTable.name, input.name))
-          .limit(1);
-        if (duplicate) {
-          throw new SlotError(409, "A menu with this name already exists");
+      const updateInPlace =
+        menu.type === "EXTRAORDINARY" &&
+        assignments.length === 1 &&
+        assignments[0].slotId === slotId;
+      const name = await resolveMenuName(
+        tx,
+        input.name,
+        menu,
+        slot,
+        updateInPlace,
+      );
+      let updatedMenu: { id: number; name: string; type: typeof menu.type };
+
+      if (updateInPlace) {
+        if (name !== menu.name) {
+          await tx
+            .update(menusTable)
+            .set({ name })
+            .where(eq(menusTable.id, menuId));
         }
-        newName = input.name;
+        updatedMenu = { id: menuId, name, type: menu.type };
       } else {
-        newName = await generateUniqueMenuName(tx, menu.name, slot);
+        const [createdMenu] = await tx
+          .insert(menusTable)
+          .values({ name, type: "EXTRAORDINARY" })
+          .returning({
+            id: menusTable.id,
+            name: menusTable.name,
+          });
+        updatedMenu = { ...createdMenu, type: "EXTRAORDINARY" };
       }
 
-      const [createdMenu] = await tx
-        .insert(menusTable)
-        .values({ name: newName, type: "EXTRAORDINARY" })
-        .returning({
-          id: menusTable.id,
-          name: menusTable.name,
-          type: menusTable.type,
-        });
+      await replaceMenuDishes(tx, updatedMenu.id, input.dishes);
 
-      if (input.dishes.length > 0) {
-        await tx.insert(menuDishesTable).values(
-          input.dishes.map((dishId) => ({
-            menuId: createdMenu.id,
-            dishId,
-          })),
-        );
+      if (!updateInPlace) {
+        await tx
+          .delete(timeSlotMenuTable)
+          .where(
+            and(
+              eq(timeSlotMenuTable.slotId, slotId),
+              eq(timeSlotMenuTable.menuId, menuId),
+            ),
+          );
+        await tx
+          .insert(timeSlotMenuTable)
+          .values({ slotId, menuId: updatedMenu.id });
+
+        await cleanupOrphanedExtraordinaryMenu(tx, menuId);
       }
-
-      await tx
-        .delete(timeSlotMenuTable)
-        .where(
-          and(
-            eq(timeSlotMenuTable.slotId, slotId),
-            eq(timeSlotMenuTable.menuId, menuId),
-          ),
-        );
-
-      await tx
-        .insert(timeSlotMenuTable)
-        .values({ slotId, menuId: createdMenu.id });
-
-      await cleanupOrphanedExtraordinaryMenu(tx, menuId);
 
       return {
-        id: createdMenu.id,
-        name: createdMenu.name,
-        type: createdMenu.type,
+        ...updatedMenu,
         dishIds: input.dishes,
       };
     },

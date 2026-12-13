@@ -109,7 +109,7 @@ describe('EmployeeDashboardPage', () => {
     const occupancy = within(lunch).getByRole('meter', { name: '4 of 6 seats booked' })
     const manageMenus = within(lunch).getByRole('link', { name: 'Manage slot menus' })
     expect(manageMenus)
-      .toHaveAttribute('href', '/employee/slots/2/menus?date=2026-12-15&from=12%3A00&to=14%3A00')
+      .toHaveAttribute('href', '/employee/slots/2/menus')
     expect(occupancy.compareDocumentPosition(manageMenus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 

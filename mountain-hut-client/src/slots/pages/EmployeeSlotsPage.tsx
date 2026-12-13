@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { getSlots, getTables } from "../api/slots-api.ts";
-import { getSlotMenus, type SlotMenu } from "../api/slot-menus-api.ts";
+import { getAvailableSlotMenus, type SlotMenu } from "../api/slot-menus-api.ts";
 import AddTableForm from "../components/AddTableForm.tsx";
 import CreateSlotForm from "../components/CreateSlotForm.tsx";
 import SlotList from "../components/SlotList.tsx";
@@ -76,7 +76,7 @@ export default function EmployeeSlotsPage() {
 
   useEffect(() => {
     let ignore = false;
-    getSlotMenus()
+    getAvailableSlotMenus()
       .then((available) => {
         if (!ignore) {
           setMenus(available);

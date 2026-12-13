@@ -3,25 +3,30 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ManageSlotMenusPage from "../../../src/menus/pages/ManageSlotMenusPage.tsx";
-import { getDishes, getMenus } from "../../../src/menus/api/menus-api.ts";
-import { deleteMenuForSlot, editMenuForSlot } from "../../../src/slots/api/slot-menus-api.ts";
-import { getSlots } from "../../../src/slots/api/slots-api.ts";
+import { getDishes, getDishAllergens } from "../../../src/menus/api/menus-api.ts";
+import {
+  deleteMenuForSlot,
+  editMenuForSlot,
+  getAssignedSlotMenus,
+} from "../../../src/slots/api/slot-menus-api.ts";
+import { getSlot } from "../../../src/slots/api/slots-api.ts";
 import type { TimeSlot } from "../../../src/slots/types/slot.ts";
 import type { Dish, Menu } from "../../../src/menus/types/menu.ts";
 
 vi.mock("../../../src/menus/api/menus-api.ts", () => ({
   createDish: vi.fn(),
   getDishes: vi.fn(),
-  getMenus: vi.fn(),
+  getDishAllergens: vi.fn(),
 }));
 
 vi.mock("../../../src/slots/api/slot-menus-api.ts", () => ({
   deleteMenuForSlot: vi.fn(),
   editMenuForSlot: vi.fn(),
+  getAssignedSlotMenus: vi.fn(),
 }));
 
 vi.mock("../../../src/slots/api/slots-api.ts", () => ({
-  getSlots: vi.fn(),
+  getSlot: vi.fn(),
 }));
 
 const dishes: Dish[] = [
@@ -38,13 +43,12 @@ const slot: TimeSlot = {
   to: "14:00",
   totalSeats: 4,
   tables: [],
-  menus: [{ id: menu.id, name: menu.name, type: menu.type }],
 };
 
 function renderPage(withPreviousPage = false) {
   const entries = withPreviousPage
-    ? ["/employee/slots?date=2026-11-23", "/employee/slots/12/menus?date=2026-11-23"]
-    : ["/employee/slots/12/menus?date=2026-11-23"];
+    ? ["/employee/slots", "/employee/slots/12/menus"]
+    : ["/employee/slots/12/menus"];
   return render(
     <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
       <Routes>
@@ -58,10 +62,16 @@ function renderPage(withPreviousPage = false) {
 describe("ManageSlotMenusPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(getMenus).mockResolvedValue([menu, unassignedMenu]);
     vi.mocked(getDishes).mockResolvedValue(dishes);
-    vi.mocked(getSlots).mockResolvedValue([slot]);
-    vi.mocked(editMenuForSlot).mockResolvedValue(undefined);
+    vi.mocked(getDishAllergens).mockResolvedValue([]);
+    vi.mocked(getAssignedSlotMenus).mockResolvedValue([menu]);
+    vi.mocked(getSlot).mockResolvedValue(slot);
+    vi.mocked(editMenuForSlot).mockImplementation(async (_slotId, _menuId, input) => ({
+      id: 8,
+      name: input.name === "Hut Lunch" ? "Hut Lunch (slot)" : input.name ?? "Hut Lunch (slot)",
+      type: "EXTRAORDINARY",
+      dishIds: input.dishes,
+    }));
     vi.mocked(deleteMenuForSlot).mockResolvedValue(undefined);
   });
 
@@ -70,7 +80,8 @@ describe("ManageSlotMenusPage", () => {
     renderPage();
 
     expect(await screen.findByRole("heading", { name: "Manage slot menus" })).toBeInTheDocument();
-    expect(getSlots).toHaveBeenCalledWith(slot.date);
+    expect(getSlot).toHaveBeenCalledWith(slot.id);
+    expect(getAssignedSlotMenus).toHaveBeenCalledWith(slot.id);
     expect(screen.getByRole("button", { name: /Hut Lunch/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Other menu")).not.toBeInTheDocument();
     const sectionHeading = screen.getByRole("heading", { name: "Menus for this slot" });
@@ -103,6 +114,16 @@ describe("ManageSlotMenusPage", () => {
     });
     expect(await screen.findByRole("status")).toHaveTextContent('"Hut Dinner" updated for slot 12.');
     expect(screen.getByRole("button", { name: /Hut Dinner/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByRole("button", { name: /Hut Lunch/ })).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Course 1"), "1");
+    await user.click(screen.getByRole("button", { name: "Edit menu" }));
+    await waitFor(() => {
+      expect(editMenuForSlot).toHaveBeenLastCalledWith(12, 8, {
+        name: "Hut Dinner",
+        dishes: [1, 2],
+      });
+    });
   });
 
   it("confirms and removes a menu from this slot without leaving the page", async () => {
@@ -135,26 +156,38 @@ describe("ManageSlotMenusPage", () => {
     expect(screen.getByRole("textbox", { name: "Menu name" })).toHaveValue("Hut Dinner");
   });
 
-  it("shows assigned menu names when full menu details are unavailable", async () => {
+  it("scrolls to the new dish form and focuses its first field", async () => {
     const user = userEvent.setup();
-    vi.mocked(getMenus).mockResolvedValue([unassignedMenu]);
-    renderPage();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    const scrollIntoView = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
 
-    await user.click(await screen.findByRole("button", { name: /Hut Lunch/ }));
-    expect(await screen.findByText(/Menu details are unavailable/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Delete Menu" })).toBeInTheDocument();
+    try {
+      renderPage();
+      await user.click(await screen.findByRole("button", { name: /Hut Lunch/ }));
+      await user.click(screen.getByRole("button", { name: /Define new dish/i }));
+
+      await screen.findByRole("region", { name: "Define new dish" });
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({
+        behavior: "smooth",
+        block: "start",
+      }));
+      expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Dish name" }));
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
   });
 
-  it("does not mistake a slot with missing menu data for an empty assignment", async () => {
-    vi.mocked(getSlots).mockResolvedValue([{ ...slot, menus: undefined }]);
+  it("lists only the menus returned for this slot", async () => {
+    vi.mocked(getAssignedSlotMenus).mockResolvedValue([unassignedMenu]);
     renderPage();
 
-    expect(await screen.findByText("Menu information is unavailable for this slot.")).toBeInTheDocument();
-    expect(screen.queryByText("No menus are assigned to this slot.")).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Other menu/ })).toBeInTheDocument();
+    expect(screen.queryByText("Hut Lunch")).not.toBeInTheDocument();
   });
 
   it("keeps the back button beside the section heading when slot loading fails", async () => {
-    vi.mocked(getSlots).mockRejectedValueOnce(new Error("Network unavailable"));
+    vi.mocked(getSlot).mockRejectedValueOnce(new Error("Network unavailable"));
     renderPage();
 
     const heading = screen.getByRole("heading", { name: "Menus for this slot" });

@@ -1,3 +1,5 @@
+import type { ActiveMenu } from "../../menus/types/menu.ts";
+
 // Matches the backend table and slot API (MH-33)
 export interface Table {
   id: number;
@@ -5,11 +7,7 @@ export interface Table {
   seats: number;
 }
 
-export interface SlotMenu {
-  id: number;
-  name: string;
-  type: "TEMPLATE" | "MODIFIED";
-}
+export type SlotMenu = Pick<ActiveMenu, "id" | "name" | "type">;
 
 // A table as listed in a slot of GET /slots (MH-120)
 export interface SlotTable extends Table {

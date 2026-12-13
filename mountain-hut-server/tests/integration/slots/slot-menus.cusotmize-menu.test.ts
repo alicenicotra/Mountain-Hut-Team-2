@@ -202,7 +202,7 @@ describe("Slot menu customization and removal", () => {
     expect(mealSlot2.menus[0].dishes).toHaveLength(2);
   });
 
-  it("cleans up previous EXTRAORDINARY menu when re-customizing a slot", async () => {
+  it("updates an exclusively assigned EXTRAORDINARY menu in place", async () => {
     const { dish1, dish2, dish3, templateMenu, slot1 } = await seedFixture();
 
     const firstRes = await app.inject({
@@ -218,15 +218,67 @@ describe("Slot menu customization and removal", () => {
       method: "POST",
       url: `/api/v1/slots/${slot1.id}/menus/${firstMenuId}`,
       headers: { cookie: wardenCookie },
-      payload: { name: "Special Two", dishes: [dish2.id, dish3.id] },
+      payload: { name: "Special One", dishes: [dish2.id, dish3.id] },
     });
-    expect(secondRes.statusCode).toBe(StatusCodes.CREATED);
+    expect(secondRes.statusCode).toBe(StatusCodes.OK);
+    expect(secondRes.json().id).toBe(firstMenuId);
+    expect(secondRes.json().name).toBe("Special One");
+
+    const renamedRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/slots/${slot1.id}/menus/${firstMenuId}`,
+      headers: { cookie: wardenCookie },
+      payload: { name: "Special Two", dishes: [dish1.id] },
+    });
+    expect(renamedRes.statusCode).toBe(StatusCodes.OK);
+    expect(renamedRes.json().id).toBe(firstMenuId);
 
     const oldMenus = await testDb
       .select()
       .from(menusTable)
       .where(eq(menusTable.id, firstMenuId));
-    expect(oldMenus).toHaveLength(0);
+    expect(oldMenus).toHaveLength(1);
+    expect(oldMenus[0].name).toBe("Special Two");
+    const updatedDishes = await testDb
+      .select()
+      .from(menuDishesTable)
+      .where(eq(menuDishesTable.menuId, firstMenuId));
+    expect(updatedDishes.map((row) => row.dishId)).toEqual([dish1.id]);
+  });
+
+  it("generates a unique name when the source menu name is unchanged", async () => {
+    const { dish1, templateMenu, slot1 } = await seedFixture();
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/slots/${slot1.id}/menus/${templateMenu.id}`,
+      headers: { cookie: employeeCookie },
+      payload: { name: templateMenu.name, dishes: [dish1.id] },
+    });
+
+    expect(response.statusCode).toBe(StatusCodes.CREATED);
+    expect(response.json().name).toBe(`${templateMenu.name} (${FUTURE_DATE} 12:00)`);
+  });
+
+  it("lists full menu details assigned to a slot", async () => {
+    const { templateMenu, slot1 } = await seedFixture();
+
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/slots/${slot1.id}/menus`,
+    });
+
+    expect(response.statusCode).toBe(StatusCodes.OK);
+    expect(response.json()).toHaveLength(1);
+    expect(response.json()[0]).toMatchObject({
+      id: templateMenu.id,
+      name: templateMenu.name,
+      type: "TEMPLATE",
+      dishes: expect.arrayContaining([
+        expect.objectContaining({ name: "Polenta" }),
+        expect.objectContaining({ name: "Strudel" }),
+      ]),
+    });
   });
 
   it("deletes a menu only for the given slot and cleans up orphaned EXTRAORDINARY menus", async () => {
@@ -278,13 +330,14 @@ describe("Slot menu customization and removal", () => {
 
   it("returns appropriate errors for missing assignments, duplicate names, and past slots", async () => {
     const { dish1, templateMenu, slot1 } = await seedFixture();
+    await testDb.insert(menusTable).values({ name: "Already Taken", type: "MODIFIED" });
 
-    // Duplicate menu name -> 409
+    // A name already used by another menu -> 409
     const dupRes = await app.inject({
       method: "POST",
       url: `/api/v1/slots/${slot1.id}/menus/${templateMenu.id}`,
       headers: { cookie: employeeCookie },
-      payload: { name: "Alpine Lunch", dishes: [dish1.id] },
+      payload: { name: "Already Taken", dishes: [dish1.id] },
     });
     expect(dupRes.statusCode).toBe(StatusCodes.CONFLICT);
 

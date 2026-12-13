@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import EmployeeSlotsPage from '../../../src/slots/pages/EmployeeSlotsPage.tsx'
 import { getSlots, getTables } from '../../../src/slots/api/slots-api.ts'
-import { getSlotMenus } from '../../../src/slots/api/slot-menus-api.ts'
+import { getAvailableSlotMenus } from '../../../src/slots/api/slot-menus-api.ts'
 import { shiftDate, todayString } from '../../../src/shared/utils/date.ts'
 import type { TimeSlot } from '../../../src/slots/types/slot.ts'
 
@@ -18,7 +18,7 @@ vi.mock('../../../src/slots/api/slots-api.ts', () => ({
 }))
 
 vi.mock('../../../src/slots/api/slot-menus-api.ts', () => ({
-  getSlotMenus: vi.fn(),
+  getAvailableSlotMenus: vi.fn(),
 }))
 
 const TODAY = todayString() // the page opens on today
@@ -68,7 +68,7 @@ describe('EmployeeSlotsPage: booked slots', () => {
     vi.clearAllMocks()
     vi.mocked(getSlots).mockImplementation(async (date) => (date === TODAY ? SLOTS : []))
     vi.mocked(getTables).mockResolvedValue([])
-    vi.mocked(getSlotMenus).mockResolvedValue([])
+    vi.mocked(getAvailableSlotMenus).mockResolvedValue([])
   })
 
   it('loads the slots of today', async () => {
@@ -103,7 +103,7 @@ describe('EmployeeSlotsPage: booked slots', () => {
     const occupancy = within(card).getByRole('meter', { name: '4 of 6 seats booked' })
     const manageMenus = within(card).getByRole('link', { name: 'Manage slot menus' })
     expect(manageMenus)
-      .toHaveAttribute('href', `/employee/slots/1/menus?date=${TODAY}&from=12%3A00&to=14%3A00`)
+      .toHaveAttribute('href', '/employee/slots/1/menus')
     expect(occupancy.compareDocumentPosition(manageMenus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
@@ -133,7 +133,7 @@ describe('EmployeeSlotsPage: chosen day', () => {
     vi.clearAllMocks()
     vi.mocked(getSlots).mockResolvedValue([])
     vi.mocked(getTables).mockResolvedValue([])
-    vi.mocked(getSlotMenus).mockResolvedValue([])
+    vi.mocked(getAvailableSlotMenus).mockResolvedValue([])
   })
 
   it('opens on the day given in the URL', async () => {

@@ -75,6 +75,10 @@ export async function getSlots(date: string): Promise<TimeSlot[]> {
   return apiFetch<TimeSlot[]>(`/slots?${query}`);
 }
 
+export async function getSlot(slotId: number): Promise<TimeSlot> {
+  return apiFetch<TimeSlot>(`/slots/${slotId}`);
+}
+
 export async function createSlot(data: CreateSlotRequest): Promise<TimeSlot> {
   if (USE_MOCKS) {
     await delay(300);

@@ -23,10 +23,13 @@ silently overwrite a `TEMPLATE` or an existing custom menu.
 - The current `menu_dishes` join table has no position column; the numbered
   course slots are an editing aid and order cannot yet be promised after a
   reload. Add an explicit `position`/`sortOrder` if persistent ordering is needed.
-- Assignment of menus to time slots and weekly schedule reuse are separate
-  integrations; this frontend does not alter slot creation or copying.
-- Mock data is only active with `VITE_USE_MOCKS=true`, matching the existing
-  client convention. Production mode never falls back to fake data.
+- Slot menu management loads assignments from
+  `GET /api/v1/slots/:slotId/menus`; `GET /api/v1/slots` does not include them.
+  Customizing a shared menu creates a uniquely named `EXTRAORDINARY` menu for
+  that slot. An `EXTRAORDINARY` menu used only by that slot is updated in place.
+  Slot creation and weekly schedule copying remain separate workflows.
+- The client menu APIs always use the backend. Unit tests mock these APIs at
+  the boundary instead of enabling fake menu data in the application.
 
 ## Manual verification
 

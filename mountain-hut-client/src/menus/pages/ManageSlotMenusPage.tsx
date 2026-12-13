@@ -1,7 +1,11 @@
-import { useEffect, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
-import { deleteMenuForSlot, editMenuForSlot } from "../../slots/api/slot-menus-api.ts";
-import { getSlots } from "../../slots/api/slots-api.ts";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router";
+import {
+  deleteMenuForSlot,
+  editMenuForSlot,
+  getAssignedSlotMenus,
+} from "../../slots/api/slot-menus-api.ts";
+import { getSlot } from "../../slots/api/slots-api.ts";
 import type { TimeSlot } from "../../slots/types/slot.ts";
 import Icon from "../../shared/components/Icon.tsx";
 import ConfirmDialog from "../../shared/components/ConfirmDialog.tsx";
@@ -9,8 +13,8 @@ import Notice from "../../shared/components/Notice.tsx";
 import PageHeader from "../../shared/components/PageHeader.tsx";
 import Spinner from "../../shared/components/Spinner.tsx";
 import { primaryButton, sectionCard as card, secondaryButton } from "../../shared/styles.ts";
-import { isDateString, parseDate } from "../../shared/utils/date.ts";
-import { createDish, getDishes, getMenus } from "../api/menus-api.ts";
+import { parseDate } from "../../shared/utils/date.ts";
+import { createDish, getDishes } from "../api/menus-api.ts";
 import DishForm from "../components/DishForm.tsx";
 import MenuEditor from "../components/MenuEditor.tsx";
 import type { CreateDishRequest, Dish, Menu } from "../types/menu.ts";
@@ -40,14 +44,13 @@ function slotDescription(slot: TimeSlot): string {
 
 export default function ManageSlotMenusPage() {
   const { slotId: slotIdParam } = useParams();
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const slotId = routeId(slotIdParam);
-  const date = searchParams.get("date");
   const [loaded, setLoaded] = useState<LoadedSlotMenus | null>(null);
-  const [additionalDishes, setAdditionalDishes] = useState<Dish[]>([]);
   const [expandedMenuId, setExpandedMenuId] = useState<number | null>(null);
   const [showDishForm, setShowDishForm] = useState(false);
+  const [dishFormRequest, setDishFormRequest] = useState(0);
+  const dishFormRef = useRef<HTMLDivElement>(null);
   const [reload, setReload] = useState(0);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -55,31 +58,38 @@ export default function ManageSlotMenusPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const requestKey = `${slotIdParam ?? ""}/${date ?? ""}/${reload}`;
-  const invalidRoute = slotId === null || !isDateString(date);
+  const requestKey = `${slotIdParam ?? ""}/${reload}`;
+  const invalidRoute = slotId === null;
   const currentLoad = loaded?.key === requestKey ? loaded : null;
   const loading = !invalidRoute && currentLoad === null;
   const loadError = invalidRoute
-    ? "The slot ID or date in the page address is invalid."
+    ? "The slot ID in the page address is invalid."
     : currentLoad?.error ?? null;
   const slot = currentLoad?.slot ?? null;
-  const assignedMenus = slot?.menus;
-  const dishes = [...(currentLoad?.dishes ?? []), ...additionalDishes];
+  const assignedMenus = currentLoad?.menus;
+  const dishes = currentLoad?.dishes ?? [];
   const confirmedMenu = assignedMenus?.find((menu) => menu.id === confirmDeleteMenuId) ?? null;
 
   useEffect(() => {
-    let active = true;
-    if (slotId === null || !isDateString(date)) return;
+    const form = dishFormRef.current;
+    if (dishFormRequest === 0 || !form) return;
 
-    void Promise.all([getSlots(date), getMenus(), getDishes()])
-      .then(([slots, availableMenus, availableDishes]) => {
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    form.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    form.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+  }, [dishFormRequest]);
+
+  useEffect(() => {
+    let active = true;
+    if (slotId === null) return;
+
+    void Promise.all([getSlot(slotId), getAssignedSlotMenus(slotId), getDishes()])
+      .then(([selectedSlot, slotMenus, availableDishes]) => {
         if (!active) return;
-        const selectedSlot = slots.find((candidate) => candidate.id === slotId);
-        if (!selectedSlot) throw new Error("This slot could not be found on the selected date.");
         setLoaded({
           key: requestKey,
           slot: selectedSlot,
-          menus: availableMenus,
+          menus: slotMenus,
           dishes: availableDishes,
           error: null,
         });
@@ -99,7 +109,7 @@ export default function ManageSlotMenusPage() {
     return () => {
       active = false;
     };
-  }, [date, requestKey, slotId]);
+  }, [requestKey, slotId]);
 
   async function saveMenu(menuId: number, name: string, dishIds: number[]) {
     if (slotId === null) throw new Error("The slot ID is invalid.");
@@ -107,26 +117,25 @@ export default function ManageSlotMenusPage() {
     setError(null);
     setSuccess(null);
     try {
-      await editMenuForSlot(slotId, menuId, { name, dishes: dishIds });
-      const updatedDishes = dishIds
+      const result = await editMenuForSlot(slotId, menuId, { name, dishes: dishIds });
+      const updatedDishes = result.dishIds
         .map((id) => dishes.find((dish) => dish.id === id))
         .filter((dish): dish is Dish => dish !== undefined);
+      const updatedMenu: Menu = {
+        id: result.id,
+        name: result.name,
+        type: result.type,
+        dishes: updatedDishes,
+      };
       setLoaded((current) => {
         if (current?.key !== requestKey || !current.slot) return current;
         return {
           ...current,
-          slot: {
-            ...current.slot,
-            menus: current.slot.menus?.map((menu) =>
-              menu.id === menuId ? { ...menu, name } : menu,
-            ),
-          },
-          menus: current.menus.map((menu) =>
-            menu.id === menuId ? { ...menu, name, dishes: updatedDishes } : menu,
-          ),
+          menus: current.menus.map((menu) => menu.id === menuId ? updatedMenu : menu),
         };
       });
-      setSuccess(`"${name}" updated for slot ${slotId}.`);
+      setExpandedMenuId(result.id);
+      setSuccess(`"${result.name}" updated for slot ${slotId}.`);
     } finally {
       setSaving(false);
     }
@@ -134,7 +143,9 @@ export default function ManageSlotMenusPage() {
 
   async function addDish(input: CreateDishRequest): Promise<Dish> {
     const dish = await createDish(input);
-    setAdditionalDishes((current) => [...current, dish]);
+    setLoaded((current) => current?.key === requestKey
+      ? { ...current, dishes: [...current.dishes, dish] }
+      : current);
     setShowDishForm(false);
     setSuccess(`Dish "${dish.name}" added. You can now select it in a course.`);
     return dish;
@@ -148,13 +159,10 @@ export default function ManageSlotMenusPage() {
     try {
       await deleteMenuForSlot(slotId, menuId);
       setLoaded((current) => {
-        if (current?.key !== requestKey || !current.slot || !current.slot.menus) return current;
+        if (current?.key !== requestKey || !current.slot) return current;
         return {
           ...current,
-          slot: {
-            ...current.slot,
-            menus: current.slot.menus.filter((menu) => menu.id !== menuId),
-          },
+          menus: current.menus.filter((menu) => menu.id !== menuId),
         };
       });
       setExpandedMenuId(null);
@@ -214,7 +222,6 @@ export default function ManageSlotMenusPage() {
               <ul className="space-y-3">
                 {assignedMenus.map((assignedMenu) => {
                   const expanded = expandedMenuId === assignedMenu.id;
-                  const menu = currentLoad?.menus.find((candidate) => candidate.id === assignedMenu.id);
                   const editorId = `slot-${slot.id}-menu-${assignedMenu.id}-editor`;
 
                   return (
@@ -244,35 +251,23 @@ export default function ManageSlotMenusPage() {
 
                       {expanded && (
                         <div id={editorId} className="border-t border-stone-200 p-4">
-                          {menu ? (
-                            <MenuEditor
-                              key={`slot-${slot.id}-menu-${menu.id}`}
-                              menu={menu}
-                              dishes={dishes}
-                              createCopy={false}
-                              title={`Edit menu ${assignedMenu.name} for slot ${slotDescription(slot)}`}
-                              description="Changes apply to this slot only. The original menu remains unchanged."
-                              saveLabel="Edit menu"
-                              onSave={(name, dishIds) => saveMenu(assignedMenu.id, name, dishIds)}
-                              onNewDish={() => setShowDishForm(true)}
-                              onDelete={() => setConfirmDeleteMenuId(assignedMenu.id)}
-                              deleteLabel="Delete Menu"
-                              deleteDisabled={saving || deleting}
-                            />
-                          ) : (
-                            <div className="space-y-3">
-                              <Notice tone="warning">Menu details are unavailable, but it can still be removed from this slot.</Notice>
-                              <button
-                                type="button"
-                                disabled={deleting}
-                                onClick={() => setConfirmDeleteMenuId(assignedMenu.id)}
-                                className="inline-flex items-center gap-2 rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-                              >
-                                <Icon name="trash" className="h-4 w-4" />
-                                Delete Menu
-                              </button>
-                            </div>
-                          )}
+                          <MenuEditor
+                            key={`slot-${slot.id}-menu-${assignedMenu.id}`}
+                            menu={assignedMenu}
+                            dishes={dishes}
+                            createCopy={false}
+                            title={`Edit menu ${assignedMenu.name} for slot ${slotDescription(slot)}`}
+                            description="Changes apply to this slot only. The original menu remains unchanged."
+                            saveLabel="Edit menu"
+                            onSave={(name, dishIds) => saveMenu(assignedMenu.id, name, dishIds)}
+                            onNewDish={() => {
+                              setShowDishForm(true);
+                              setDishFormRequest((request) => request + 1);
+                            }}
+                            onDelete={() => setConfirmDeleteMenuId(assignedMenu.id)}
+                            deleteLabel="Delete Menu"
+                            deleteDisabled={saving || deleting}
+                          />
                         </div>
                       )}
                     </li>
@@ -280,7 +275,11 @@ export default function ManageSlotMenusPage() {
                 })}
               </ul>
             )}
-            {showDishForm && <DishForm onCreate={addDish} onClose={() => setShowDishForm(false)} />}
+            {showDishForm && (
+              <div ref={dishFormRef}>
+                <DishForm onCreate={addDish} onClose={() => setShowDishForm(false)} />
+              </div>
+            )}
           </>
         ) : null}
       </section>

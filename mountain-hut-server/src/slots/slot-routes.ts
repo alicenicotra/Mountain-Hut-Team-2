@@ -174,9 +174,9 @@ Copies slot times and existing table associations from a Monday-Sunday source we
       preHandler: requireStaff,
       schema: {
         tags: ["Slots"],
-        summary: "Customize a menu for a single slot (copy-on-write)",
+        summary: "Customize a menu for a single slot",
         description:
-          "Roles: `EMPLOYEE`, `WARDEN`. Creates a new EXTRAORDINARY menu for the given slot without affecting other slots sharing the original menu.",
+          "Roles: `EMPLOYEE`, `WARDEN`. Shared menus are copied to an EXTRAORDINARY menu for this slot. An EXTRAORDINARY menu assigned only to this slot is updated in place.",
         params: slotMenuParamsSchema,
         body: customizeSlotMenuSchema,
       },
@@ -187,7 +187,10 @@ Copies slot times and existing table associations from a Monday-Sunday source we
         request.params.menuId,
         request.body,
       );
-      return reply.status(StatusCodes.CREATED).send(menu);
+      const status = menu.id === request.params.menuId
+        ? StatusCodes.OK
+        : StatusCodes.CREATED;
+      return reply.status(status).send(menu);
     },
   );
 

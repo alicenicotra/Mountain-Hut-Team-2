@@ -69,7 +69,7 @@ export default function SlotCard({ slot, animationIndex = 0 }: SlotCardProps) {
         )}
 
         <OccupancyBar {...occupancy} showLabels />
-        <SlotMenusButton slotId={slot.id} date={slot.date} from={slot.from} to={slot.to} />
+        <SlotMenusButton slotId={slot.id} />
       </div>
     </li>
   );

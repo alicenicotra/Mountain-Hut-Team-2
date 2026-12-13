@@ -1,5 +1,5 @@
 // Contracts from the menu backend currently under development (MH-10).
-export type MenuType = "TEMPLATE" | "MODIFIED" | "CANCELED";
+export type MenuType = "TEMPLATE" | "MODIFIED" | "EXTRAORDINARY" | "CANCELED";
 export type DishCourse = "APPETIZER" | "MAIN" | "SIDE" | "DESSERT" | "BEVERAGE";
 
 export const DISH_COURSES: DishCourse[] = [
@@ -19,6 +19,10 @@ export interface Menu {
   type: MenuType;
   dishes: Dish[];
 }
+
+export type ActiveMenu = Omit<Menu, "type"> & {
+  type: Exclude<MenuType, "CANCELED">;
+};
 
 export interface CreateMenuRequest {
   name: string;

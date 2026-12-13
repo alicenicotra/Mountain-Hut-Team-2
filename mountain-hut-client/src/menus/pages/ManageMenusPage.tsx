@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { createDish, createMenu, getDishes, getMenus, isMenuMockMode } from "../api/menus-api.ts";
+import { createDish, createMenu, getDishes, getMenus } from "../api/menus-api.ts";
 import DishForm from "../components/DishForm.tsx";
 import MenuEditor from "../components/MenuEditor.tsx";
 import type { CreateDishRequest, Dish, Menu } from "../types/menu.ts";
@@ -84,12 +84,6 @@ export default function ManageMenusPage() {
         title="Manage menus"
         subtitle="Browse default menus and create custom versions using available dishes."
       />
-      {isMenuMockMode && (
-        <p className="flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900" role="status">
-          <Icon name="info" className="w-5 h-5" />
-          Demo mode: menu and dish changes are kept in memory and will reset when the page reloads.
-        </p>
-      )}
       {notice && (
         <Notice tone="success" className="animate-pop-in">
           {notice}
