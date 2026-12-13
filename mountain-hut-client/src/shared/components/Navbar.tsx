@@ -6,6 +6,7 @@ import Logo from "./Logo.tsx";
 import LogoutConfirmDialog from "./LogoutConfirmDialog.tsx";
 import NavDropdown from "./NavDropdown.tsx";
 import { useOverdueAlerts } from "../../hikes/alerts/overdue-alerts-context.ts";
+import { useNotifications } from "../../booking/notifications/useNotifications.ts";
 
 type Role = string | null; // null = guest
 
@@ -94,6 +95,26 @@ export default function Navbar() {
       </button>
     ) : null;
 
+  // MH-245: hiker's unread reservation changes (always 0 for staff and guests); links to My bookings
+  const { unreadCount } = useNotifications();
+  const notificationBadge = (extraClass: string) =>
+    role === "HIKER" && unreadCount > 0 ? (
+      <NavLink
+        to="/my-bookings"
+        onClick={() => setIsOpen(false)}
+        aria-label={`${unreadCount} unread ${unreadCount === 1 ? "notification" : "notifications"}`}
+        className={`relative inline-flex items-center justify-center rounded-full p-1.5 text-stone-700 transition-colors hover:bg-stone-100 hover:text-green-700 animate-pop-in ${extraClass}`}
+      >
+        <Icon name="bell" className="w-6 h-6" />
+        <span
+          aria-hidden="true"
+          className="absolute -top-0.5 -right-0.5 min-w-5 h-5 px-1 rounded-full bg-red-600 text-white text-xs font-semibold flex items-center justify-center"
+        >
+          {unreadCount > 99 ? "99+" : unreadCount}
+        </span>
+      </NavLink>
+    ) : null;
+
   const mobileLink = (item: (typeof navItems)[number]) => (
     <NavLink key={item.path} to={item.path} end={item.end} onClick={() => setIsOpen(false)} className={mobileLinkClass}>
       {item.label}
@@ -162,6 +183,7 @@ export default function Navbar() {
           {user && (
             <>
               {overdueBadge("")}
+              {notificationBadge("")}
               {/* User dropdown menu: profile, personal pages (hikers) or Hut Mail (staff), Logout */}
               <NavDropdown
                 label="User menu"
@@ -254,7 +276,10 @@ export default function Navbar() {
         </div>
 
         {/* Mobile: the overdue badge stays visible next to the menu toggle */}
-        <div className="md:hidden ml-auto mr-2">{overdueBadge("")}</div>
+        <div className="lg:hidden ml-auto mr-2 flex items-center gap-2">
+          {overdueBadge("")}
+          {notificationBadge("")}
+        </div>
 
         {/* Mobile menu toggle */}
         <button

@@ -15,3 +15,4 @@ export * from "./api/hikers-api.ts";
 export * from "./storage/booking-draft.ts";
 export { NotificationsProvider } from "./notifications/NotificationsProvider.tsx";
 export { useNotifications } from "./notifications/useNotifications.ts";
+export * from "./notifications/describe-notification.ts";

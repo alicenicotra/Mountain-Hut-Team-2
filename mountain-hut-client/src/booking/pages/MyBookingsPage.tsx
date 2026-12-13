@@ -7,7 +7,9 @@ import ConfirmDialog from "../../shared/components/ConfirmDialog.tsx";
 import Icon, { type IconName } from "../../shared/components/Icon.tsx";
 import ChangeBookingPanel from "../components/ChangeBookingPanel.tsx";
 import { CHANGE_WINDOW_MS, changeBlockReason, isPast, slotStartMs } from "../rules/booking-rules.ts";
-import type { MyBooking } from "../types/booking.ts";
+import type { MyBooking, ReservationNotification } from "../types/booking.ts";
+import { useNotifications } from "../notifications/useNotifications.ts";
+import { fieldLabel } from "../notifications/describe-notification.ts";
 import type { Table } from "../../slots/types/slot.ts";
 import Notice from "../../shared/components/Notice.tsx";
 import { formatDay, parseDate } from "../../shared/utils/date.ts";
@@ -46,6 +48,20 @@ function changeInfo(b: MyBooking): { text: string; open: boolean } | null {
   }
 }
 
+// MH-245: notifications belong to a booking by its id (or one of its table reservations)
+function notificationsFor(b: MyBooking, byReservation: Map<number, ReservationNotification[]>) {
+  const ids = new Set([b.id, ...b.reservations.map((r) => r.reservationId)]);
+  return [...ids].flatMap((id) => byReservation.get(id) ?? []);
+}
+
+// which booking lines to highlight for a set of changes
+function changedFields(list: ReservationNotification[]) {
+  const labels = new Set(list.flatMap((n) => n.changes.map((c) => fieldLabel(c.field))));
+  return { slot: labels.has("Time slot"), party: labels.has("Party size"), table: labels.has("Table") };
+}
+
+const highlightLine = "rounded-md bg-amber-50 ring-1 ring-amber-200 px-1.5 -mx-1.5";
+
 interface Loaded {
   bookings: MyBooking[];
   tableCodes: Map<number, string>;
@@ -59,6 +75,26 @@ export default function MyBookingsPage() {
   const [cancellingId, setCancellingId] = useState<number | null>(null);
   const [confirmingCancel, setConfirmingCancel] = useState<MyBooking | null>(null); // booking waiting for confirmation
   const [notice, setNotice] = useState<string | null>(null);
+  const { unreadByReservation, markRead } = useNotifications();
+  // MH-245: changes seen on this page stay highlighted until the hiker leaves,
+  // even though they are marked as read right away (so the badge goes down)
+  const [seenChanges, setSeenChanges] = useState<ReservationNotification[]>([]);
+
+  useEffect(() => {
+    if (!data) return;
+    const visible = data.bookings.flatMap((b) => notificationsFor(b, unreadByReservation));
+    if (visible.length === 0) return;
+    setSeenChanges((prev) => {
+      const known = new Set(prev.map((n) => n.id));
+      return [...prev, ...visible.filter((n) => !known.has(n.id))];
+    });
+    for (const n of visible) void markRead(n.id);
+  }, [data, unreadByReservation, markRead]);
+
+  const seenByReservation = new Map<number, ReservationNotification[]>();
+  for (const n of seenChanges) {
+    seenByReservation.set(n.reservationId, [...(seenByReservation.get(n.reservationId) ?? []), n]);
+  }
 
   useEffect(() => {
     let ignore = false;
@@ -120,12 +156,16 @@ export default function MyBookingsPage() {
     const day = parseDate(b.date);
     const info = changeInfo(b);
     const editing = editingId === b.id;
+    const changes = notificationsFor(b, seenByReservation);
+    const hasChanges = changes.length > 0;
+    const wasCancelled = changes.some((n) => n.type === "CANCELLED");
+    const changed = changedFields(changes);
 
     return (
       <li
         key={b.id}
         style={{ animationDelay: `${index * 60}ms` }}
-        className={`relative overflow-hidden rounded-2xl border border-stone-200 bg-white p-5 pl-6 shadow-xs transition-shadow hover:shadow-md animate-fade-up before:absolute before:inset-y-0 before:left-0 before:w-1.5 ${status.accent}`}
+        className={`relative overflow-hidden rounded-2xl border ${hasChanges ? "border-amber-300 ring-2 ring-amber-200" : "border-stone-200"} bg-white p-5 pl-6 shadow-xs transition-shadow hover:shadow-md animate-fade-up before:absolute before:inset-y-0 before:left-0 before:w-1.5 ${status.accent}`}
       >
         <div className="flex gap-5">
           {/* calendar-style date block */}
@@ -139,25 +179,59 @@ export default function MyBookingsPage() {
           <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex items-start justify-between gap-3">
               <p className="text-lg font-semibold text-stone-900">{formatDay(b.date)}</p>
+              <div className="flex shrink-0 flex-wrap justify-end gap-2">
+              {hasChanges && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2.5 py-1 text-sm font-semibold text-amber-800">
+                  <Icon name="bell" className="w-4 h-4" />
+                  {wasCancelled ? "Cancelled by staff" : "Changed"}
+                </span>
+              )}
               <span
                 className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-semibold ${status.className}`}
               >
                 <Icon name={status.icon} className="w-4 h-4" />
                 {status.label}
               </span>
+              </div>
             </div>
 
-            <p className="flex items-center gap-2 text-base font-medium text-stone-700">
+            <p className={`flex items-center gap-2 text-base font-medium text-stone-700 ${changed.slot || changed.party ? highlightLine : ""}`}>
               <Icon name="clock" className="w-5 h-5 text-stone-400" />
               {b.from}–{b.to} · {b.partySize} {b.partySize === 1 ? "person" : "people"}
             </p>
 
             {b.reservations.length > 0 && (
-              <p className="flex items-center gap-2 text-sm text-stone-500">
+              <p className={`flex items-center gap-2 text-sm text-stone-500 ${changed.table ? highlightLine : ""}`}>
                 <Icon name="tables" className="w-4 h-4 text-stone-400" />
                 Table{b.reservations.length > 1 ? "s" : ""}:{" "}
                 {b.reservations.map((r) => `${tableLabel(r.tableId)} (${r.seats})`).join(", ")}
               </p>
+            )}
+
+            {hasChanges && (
+              <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-stone-700">
+                <p className="font-semibold text-amber-900">
+                  {wasCancelled ? "The hut staff cancelled this booking." : "The hut staff changed this booking:"}
+                </p>
+                {changes.map((n) => (
+                  <div key={n.id}>
+                    {n.changes.length > 0 && (
+                      <ul className="mt-1 space-y-0.5">
+                        {n.changes.map((c) => (
+                          <li key={c.field}>
+                            <span className="font-medium">{fieldLabel(c.field)}:</span>{" "}
+                            <del className="text-stone-500">{c.before ?? "—"}</del>
+                            <span aria-hidden="true"> → </span>
+                            <span className="sr-only"> changed to </span>
+                            <ins className="font-semibold text-stone-900 no-underline">{c.after ?? "—"}</ins>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {n.reason && <p className="mt-1 text-stone-600">Reason: {n.reason}</p>}
+                  </div>
+                ))}
+              </div>
             )}
 
             {b.allergens && b.allergens.length > 0 && (

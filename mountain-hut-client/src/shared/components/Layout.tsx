@@ -4,6 +4,7 @@ import Navbar from "./Navbar";
 import { BrandIcon } from "./Logo.tsx";
 import OverdueAlertsProvider from "../../hikes/alerts/OverdueAlertsProvider.tsx";
 import OverdueAlertBanner from "../../hikes/alerts/OverdueAlertBanner.tsx";
+import NotificationToast from "../../booking/notifications/NotificationToast.tsx";
 import { pageTitle } from "../utils/page-title.ts";
 
 export default function Layout() {
@@ -43,6 +44,9 @@ export default function Layout() {
       >
         <Outlet />
       </main>
+
+      {/* MH-245: reservation change popup, hikers only (renders nothing otherwise) */}
+      <NotificationToast />
 
       <footer className="relative z-20 text-sm text-stone-600 py-4 bg-white/85 backdrop-blur-lg backdrop-saturate-150 border-t border-white/50">
         <div className="max-w-5xl mx-auto px-4 flex flex-wrap items-center justify-center sm:justify-between gap-x-6 gap-y-1">
