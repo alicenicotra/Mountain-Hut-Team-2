@@ -4,7 +4,8 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import NotificationToast from '../../../src/booking/notifications/NotificationToast.tsx'
 import type { ReservationNotification } from '../../../src/booking/types/booking.ts'
-import { WithContexts, fakeUser, notification, notificationsValue } from './notification-fixtures.tsx'
+import { fakeUser, notification, notificationsValue } from './notification-fixtures.ts'
+import { WithContexts } from './NotificationTestProviders.tsx'
 
 function ui(list: ReservationNotification[], markRead = vi.fn(), path = '/') {
   return (

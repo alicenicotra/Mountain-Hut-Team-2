@@ -8,7 +8,7 @@ import {
 } from '../../../src/booking/api/bookings-api.ts'
 import { NotificationsProvider } from '../../../src/booking/notifications/NotificationsProvider.tsx'
 import { useNotifications } from '../../../src/booking/notifications/useNotifications.ts'
-import { authValue, fakeUser, notification } from './notification-fixtures.tsx'
+import { authValue, fakeUser, notification } from './notification-fixtures.ts'
 
 vi.mock('../../../src/booking/api/bookings-api.ts', () => ({
   listReservationNotifications: vi.fn(),

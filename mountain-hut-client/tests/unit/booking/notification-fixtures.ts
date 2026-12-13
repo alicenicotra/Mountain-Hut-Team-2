@@ -1,9 +1,7 @@
-import type { ReactNode } from 'react'
-import { AuthContext, type AuthContextValue } from '../../../src/auth/context/auth-context.ts'
+import type { AuthContextValue } from '../../../src/auth/context/auth-context.ts'
 import type { User } from '../../../src/auth/types/auth.ts'
 import type { ReservationNotification } from '../../../src/booking/types/booking.ts'
 import {
-  NotificationsContext,
   groupUnreadByReservation,
   type NotificationsContextValue,
 } from '../../../src/booking/notifications/notifications-context.ts'
@@ -68,16 +66,4 @@ export function notificationsValue(
     refresh: async () => {},
     ...overrides,
   }
-}
-
-export function WithContexts({
-  user,
-  notifications,
-  children,
-}: Readonly<{ user: User | null; notifications: NotificationsContextValue; children: ReactNode }>) {
-  return (
-    <AuthContext.Provider value={authValue(user)}>
-      <NotificationsContext.Provider value={notifications}>{children}</NotificationsContext.Provider>
-    </AuthContext.Provider>
-  )
 }

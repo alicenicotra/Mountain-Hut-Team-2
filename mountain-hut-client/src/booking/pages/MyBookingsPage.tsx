@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { cancelBooking, getMyBookings } from "../api/bookings-api.ts";
 import { getTables } from "../../slots/api/slots-api.ts";
@@ -80,16 +80,17 @@ export default function MyBookingsPage() {
   // even though they are marked as read right away (so the badge goes down)
   const [seenChanges, setSeenChanges] = useState<ReservationNotification[]>([]);
 
+  const visibleUnread = useMemo(
+    () => (data ? data.bookings.flatMap((b) => notificationsFor(b, unreadByReservation)) : []),
+    [data, unreadByReservation],
+  );
+  // add newly visible changes while rendering (React's "adjust state when props change" pattern)
+  const newlySeen = visibleUnread.filter((n) => !seenChanges.some((s) => s.id === n.id));
+  if (newlySeen.length > 0) setSeenChanges([...seenChanges, ...newlySeen]);
+
   useEffect(() => {
-    if (!data) return;
-    const visible = data.bookings.flatMap((b) => notificationsFor(b, unreadByReservation));
-    if (visible.length === 0) return;
-    setSeenChanges((prev) => {
-      const known = new Set(prev.map((n) => n.id));
-      return [...prev, ...visible.filter((n) => !known.has(n.id))];
-    });
-    for (const n of visible) void markRead(n.id);
-  }, [data, unreadByReservation, markRead]);
+    for (const n of visibleUnread) void markRead(n.id);
+  }, [visibleUnread, markRead]);
 
   const seenByReservation = new Map<number, ReservationNotification[]>();
   for (const n of seenChanges) {

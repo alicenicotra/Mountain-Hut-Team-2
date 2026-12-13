@@ -5,7 +5,7 @@ import {
   formatChangeValue,
 } from '../../../src/booking/notifications/describe-notification.ts'
 import { groupUnreadByReservation } from '../../../src/booking/notifications/notifications-context.ts'
-import { notification } from './notification-fixtures.tsx'
+import { notification } from './notification-fixtures.ts'
 
 describe('describeNotification (MH-245)', () => {
   it('describes a moved time slot using the old slot', () => {

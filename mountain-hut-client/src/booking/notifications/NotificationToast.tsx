@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import Icon from "../../shared/components/Icon.tsx";
 import { describeNotification } from "./describe-notification.ts";
@@ -7,41 +7,31 @@ import { useNotifications } from "./useNotifications.ts";
 const MY_BOOKINGS = "/my-bookings";
 
 // MH-245: popup listing the hiker's unread reservation changes.
-// Shows on load and whenever a new unread notification arrives.
+// Shows on load and whenever an unread notification arrives that was not dismissed yet.
 // Dismiss / × / Escape only hide it: the notifications stay unread (badge + My bookings).
 export default function NotificationToast() {
   const { unread } = useNotifications();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const titleId = useId();
-  const [open, setOpen] = useState(false);
-  // ids already shown in this session, so a poll doesn't reopen a dismissed popup
-  const shown = useRef(new Set<number>());
+  // ids the hiker closed the popup for; a poll with only these keeps it closed
+  const [dismissed, setDismissed] = useState<ReadonlySet<number>>(new Set());
 
-  const onMyBookings = pathname === MY_BOOKINGS;
+  // on My bookings the changes are already highlighted, no popup needed
+  const open = pathname !== MY_BOOKINGS && unread.some((n) => !dismissed.has(n.id));
 
-  useEffect(() => {
-    const fresh = unread.filter((n) => !shown.current.has(n.id));
-    for (const n of fresh) shown.current.add(n.id);
-    // on My bookings the changes are already highlighted, no popup needed
-    if (fresh.length > 0 && !onMyBookings) setOpen(true);
-  }, [unread, onMyBookings]);
-
-  // close when there is nothing left to show or the hiker is on My bookings
-  useEffect(() => {
-    if (unread.length === 0 || onMyBookings) setOpen(false);
-  }, [unread.length, onMyBookings]);
+  const close = () => setDismissed(new Set([...dismissed, ...unread.map((n) => n.id)]));
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") setDismissed((prev) => new Set([...prev, ...unread.map((n) => n.id)]));
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, unread]);
 
-  if (!open || unread.length === 0) return null;
+  if (!open) return null;
 
   const title = unread.length === 1 ? "Your reservation was changed" : `${unread.length} reservation updates`;
 
@@ -71,7 +61,7 @@ export default function NotificationToast() {
           </div>
           <button
             type="button"
-            onClick={() => setOpen(false)}
+            onClick={close}
             aria-label="Close notifications"
             className="shrink-0 rounded-md p-1 text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
           >
@@ -82,7 +72,7 @@ export default function NotificationToast() {
       <div className="flex justify-end gap-2 border-t border-stone-100 px-4 py-3">
         <button
           type="button"
-          onClick={() => setOpen(false)}
+          onClick={close}
           className="rounded-lg px-3 py-1.5 font-medium text-stone-700 hover:bg-stone-100 cursor-pointer"
         >
           Dismiss
@@ -90,7 +80,7 @@ export default function NotificationToast() {
         <button
           type="button"
           onClick={() => {
-            setOpen(false);
+            close();
             navigate(MY_BOOKINGS);
           }}
           className="rounded-lg bg-green-700 px-3 py-1.5 font-medium text-white hover:bg-green-800 cursor-pointer"

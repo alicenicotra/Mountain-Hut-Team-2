@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest'
 import Navbar from '../../../src/shared/components/Navbar'
 import type { User } from '../../../src/auth/types/auth.ts'
 import type { ReservationNotification } from '../../../src/booking/types/booking.ts'
-import { WithContexts, fakeUser, notification, notificationsValue } from '../booking/notification-fixtures.tsx'
+import { fakeUser, notification, notificationsValue } from '../booking/notification-fixtures.ts'
+import { WithContexts } from '../booking/NotificationTestProviders.tsx'
 
 function renderNavbar(user: User | null, list: ReservationNotification[]) {
   render(

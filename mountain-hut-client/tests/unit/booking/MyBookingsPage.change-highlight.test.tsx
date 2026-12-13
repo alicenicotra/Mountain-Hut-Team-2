@@ -12,7 +12,7 @@ import { AuthContext } from '../../../src/auth/context/auth-context.ts'
 import { NotificationsProvider } from '../../../src/booking/notifications/NotificationsProvider.tsx'
 import { useNotifications } from '../../../src/booking/notifications/useNotifications.ts'
 import type { MyBooking } from '../../../src/booking/types/booking.ts'
-import { authValue, fakeUser, notification } from './notification-fixtures.tsx'
+import { authValue, fakeUser, notification } from './notification-fixtures.ts'
 
 vi.mock('../../../src/booking/api/bookings-api.ts', () => ({
   getMyBookings: vi.fn(),

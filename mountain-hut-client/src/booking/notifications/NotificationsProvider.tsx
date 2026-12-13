@@ -15,7 +15,13 @@ export function NotificationsProvider({ children }: Readonly<{ children: ReactNo
   const { user } = useAuth();
   const isHiker = user?.type === "HIKER";
   const userId = user?.id ?? null;
-  const [notifications, setNotifications] = useState<ReservationNotification[]>([]);
+  // the list is stored with its owner, so after logout / user switch nothing old is shown
+  const [loaded, setLoaded] = useState<{ userId: number; list: ReservationNotification[] } | null>(null);
+  const activeId = isHiker ? userId : null;
+  const notifications = useMemo(
+    () => (loaded !== null && loaded.userId === activeId ? loaded.list : []),
+    [loaded, activeId],
+  );
   // ignore responses that arrive after logout / user switch
   const activeUser = useRef<number | null>(null);
 
@@ -24,19 +30,18 @@ export function NotificationsProvider({ children }: Readonly<{ children: ReactNo
     if (requestedFor === null) return;
     try {
       const list = await listReservationNotifications();
-      if (activeUser.current === requestedFor) setNotifications(list);
+      if (activeUser.current === requestedFor) setLoaded({ userId: requestedFor, list });
     } catch {
       // keep the last known list; the next poll tries again
     }
   }, []);
 
   useEffect(() => {
-    if (!isHiker || userId === null) {
-      activeUser.current = null;
-      setNotifications([]);
+    if (activeId === null) {
+      activeUser.current = null; // late replies are ignored; the list is hidden by activeId
       return;
     }
-    activeUser.current = userId;
+    activeUser.current = activeId;
 
     let timer: ReturnType<typeof setInterval> | null = null;
     const start = () => {
@@ -56,12 +61,14 @@ export function NotificationsProvider({ children }: Readonly<{ children: ReactNo
       stop();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [isHiker, userId, refresh]);
+  }, [activeId, refresh]);
 
   const markRead = useCallback(
     async (id: number) => {
       // optimistic: the badge goes down right away
-      setNotifications((list) => list.map((n) => (n.id === id ? { ...n, read: true } : n)));
+      setLoaded((prev) =>
+        prev && { ...prev, list: prev.list.map((n) => (n.id === id ? { ...n, read: true } : n)) },
+      );
       try {
         await markReservationNotificationRead(id);
       } catch {
