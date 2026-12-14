@@ -6,6 +6,8 @@ import {
   reservationsTable,
 } from "../../db/schema.ts";
 import { allocateTables } from "../rules/allocation.ts";
+import { findWaitingListRequest, loadActiveOfferHolds } from "../../waiting-list/waiting-list-capacity.ts";
+import { reconcileWaitingListSlot } from "../../waiting-list/offer-engine.ts";
 import { calculateFreeTables } from "../rules/free-tables.ts";
 import { BookingError } from "./booking.ts";
 import { isBookingChangeAllowed } from "../rules/change-rules.ts";
@@ -81,6 +83,10 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
       }
     }
 
+    await reconcileWaitingListSlot(tx, slotId, now);
+    if (await findWaitingListRequest(tx, userId, slotId)) {
+      throw new BookingError(409, "You already have a waiting list request for this time slot");
+    }
     const configuredTables = await loadConfiguredTables(tx, slotId);
 
     const activeReservations = await tx.select({
@@ -97,9 +103,11 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
     // Reallocate our own seats when editing the original slot; avoid counting
     // them as occupied while still counting everybody else's reservations.
     const originalIds = new Set(originalRows.map((row) => row.id));
-    const freeTables = calculateFreeTables(configuredTables, activeReservations.filter(
-      (reservation) => slotId !== selected.slotId || !originalIds.has(reservation.id),
-    ));
+    const holds = await loadActiveOfferHolds(tx, [slotId], now);
+    const freeTables = calculateFreeTables(configuredTables, [
+      ...activeReservations.filter((reservation) => slotId !== selected.slotId || !originalIds.has(reservation.id)),
+      ...holds,
+    ]);
     const allocation = allocateTables(freeTables, partySize);
     if (!allocation) {
       throw new BookingError(409, "Not enough available seats for this time slot");
@@ -143,6 +151,9 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
     for (const staleRow of orderedRows.slice(allocation.length)) {
       await tx.delete(reservationsTable).where(eq(reservationsTable.id, staleRow.id));
     }
+
+    // A move or a smaller party can free seats in the original slot.
+    await reconcileWaitingListSlot(tx, selected.slotId, new Date());
 
     const hasChanges = slotId !== selected.slotId ||
       partySize !== originalRows.reduce((sum, row) => sum + row.partySize, 0) ||

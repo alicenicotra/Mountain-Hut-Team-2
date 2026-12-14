@@ -7,6 +7,7 @@ import {
   timeSlotTable,
 } from "../../db/schema.ts";
 import { BookingError } from "./booking.ts";
+import { reconcileWaitingListSlot } from "../../waiting-list/offer-engine.ts";
 
 export interface CancelBookingInput {
   bookingId: number;
@@ -79,6 +80,8 @@ export async function cancelBookingWithDetails(input: CancelBookingInput) {
         bookingCondition,
       );
 
+    await reconcileWaitingListSlot(tx, selected.slotId);
+
     return {
       cancellation: {
         id: bookingId,
@@ -89,5 +92,5 @@ export async function cancelBookingWithDetails(input: CancelBookingInput) {
       description: selected.description,
       allergens,
     };
-  });
+  }, { behavior: "immediate" });
 }

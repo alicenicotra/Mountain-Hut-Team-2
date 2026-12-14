@@ -1,14 +1,14 @@
 import { AllergenRepository } from "#src/menus/allergens/allergen-repository";
 import { AppError } from "#src/shared/errors";
-import { findBookingUser, findBookingSlot, findActiveBooking, loadConfiguredTables, nonCanceledReservation, reservationSeatProjection } from "../repositories/booking-repository.ts";
-import { and, eq } from "drizzle-orm";
+import { findBookingUser, findBookingSlot, findActiveBooking, reservationSeatProjection } from "../repositories/booking-repository.ts";
 import { db } from "../../db/database.ts";
 import {
   reservationsTable,
   reservationAllergensTable,
 } from "../../db/schema.ts";
 import { allocateTables } from "../rules/allocation.ts";
-import { calculateFreeTables } from "../rules/free-tables.ts";
+import { findWaitingListRequest, loadWaitingListFreeTables } from "../../waiting-list/waiting-list-capacity.ts";
+import { reconcileWaitingListSlot } from "../../waiting-list/offer-engine.ts";
 import { hutSlotStartMs, isSlotBookable } from "../rules/booking-rules.ts";
 
 export interface CreateBookingInput {
@@ -75,22 +75,12 @@ export async function createBooking(input: CreateBookingInput) {
         }
       }
 
-      const configuredTables = await loadConfiguredTables(tx, slotId);
-
-      const reservations = await tx
-        .select({
-          tableId: reservationsTable.tableId,
-          partySize: reservationsTable.partySize,
-        })
-        .from(reservationsTable)
-        .where(
-          and(
-            eq(reservationsTable.slotId, slotId),
-            nonCanceledReservation(),
-          ),
-        );
-
-      const freeTables = calculateFreeTables(configuredTables, reservations);
+      const now = new Date();
+      await reconcileWaitingListSlot(tx, slotId, now);
+      if (await findWaitingListRequest(tx, userId, slotId)) {
+        throw new BookingError(409, "You already have a waiting list request for this time slot");
+      }
+      const freeTables = await loadWaitingListFreeTables(tx, slotId, now);
 
       const allocation = allocateTables(freeTables, partySize);
       if (!allocation) {
