@@ -23,6 +23,7 @@ export interface UserData {
 }
 
 export type User = InferSelectModel<typeof usersTable>;
+export type FullUser = { [K in keyof User]: NonNullable<User[K]> };
 
 // Most people a search returns: enough to choose from while typing
 export const SEARCH_LIMIT = 20;
