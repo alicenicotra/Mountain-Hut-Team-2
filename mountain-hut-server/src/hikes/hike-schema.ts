@@ -72,3 +72,36 @@ export const overdueNotificationReadSchema = z.object({
   id: z.number().int(),
   read: z.literal(true),
 });
+
+export const emergencyDetailsSchema = z.object({
+  id: z.number().int(),
+  destination: z.string(),
+  routeDescription: z.string(),
+  intermediatePoints: z.array(z.string()),
+  departureAt: z.string(),
+  expectedReturnAt: z.string(),
+  completedAt: z.string().nullable(),
+  outcome: z.enum(["COMPLETED", "CANCELLED"]).nullable(),
+  emergencyContactPhone: z.string().nullable(),
+  hiker: z.object({
+    name: z.string(),
+    surname: z.string().nullable(),
+    phoneNumber: z.string().nullable(),
+  }),
+  partySize: z.number().int().min(1),
+  partyMembers: z.array(
+    z.object({
+      id: z.number().int(),
+      name: z.string(),
+      surname: z.string().nullable(),
+      phoneNumber: z.string().nullable(),
+    }),
+  ),
+  overdue: z.object({
+    isOverdue: z.boolean(),
+    hoursOverdue: z.number().int().nullable(),
+    alertCount: z.number().int().min(0),
+    latestSequenceNumber: z.number().int().min(1).max(5).nullable(),
+    latestNotifiedAt: z.string().nullable(),
+  }),
+});

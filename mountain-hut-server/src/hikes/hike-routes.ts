@@ -14,6 +14,7 @@ import {
 } from "#src/shared/hooks/require-role";
 import { validateHikeChronology } from "#src/hikes/hike-validation";
 import {
+  emergencyDetailsSchema,
   hikeParamsSchema,
   overdueNotificationReadSchema,
   overdueNotificationSchema,
@@ -22,6 +23,7 @@ import {
 } from "#src/hikes/hike-schema";
 import { HikeRepository } from "#src/hikes/hike-repository";
 import { completeHike, withOutcome } from "#src/hikes/hike-completion";
+import { getHikeEmergencyDetails } from "#src/hikes/emergency-details";
 import { OverdueNotificationRepository } from "#src/hikes/overdue-notification-repository";
 
 export const hikeRoutes: FastifyPluginAsync = async (server) => {
@@ -200,6 +202,36 @@ Updates the total party size and replaces the list of additional companions for 
         case "completed":
           return reply.status(StatusCodes.OK).send(result.hike);
       }
+    },
+  );
+
+  // MH-258: staff-only emergency details for rescue services
+  typed.get(
+    "/:id/emergency-details",
+    {
+      preHandler: requireStaff,
+      schema: {
+        tags: ["Hikes"],
+        summary: "Get emergency details for a hike",
+        description:
+          "Roles: `EMPLOYEE`, `WARDEN`. Returns route, expected return, hiker and emergency contacts, " +
+          "party size and companions, and current overdue status for a hike.",
+        operationId: "getHikeEmergencyDetails",
+        params: hikeParamsSchema,
+        response: {
+          [StatusCodes.OK]: emergencyDetailsSchema,
+          [StatusCodes.NOT_FOUND]: errorSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const details = await getHikeEmergencyDetails(request.params.id);
+      if (!details) {
+        return reply
+          .status(StatusCodes.NOT_FOUND)
+          .send({ error: "Hike not found" });
+      }
+      return reply.status(StatusCodes.OK).send(details);
     },
   );
 
