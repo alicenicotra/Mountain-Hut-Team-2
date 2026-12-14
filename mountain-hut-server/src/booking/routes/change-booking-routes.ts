@@ -70,33 +70,22 @@ new slot must still start at least 2 hours later.`,
       });
 
       // The database transaction has already committed. SMTP is best effort.
-      if (hasChanges && request.user!.email) {
-        try {
-          void sendBookingNotification(
-            emailSender,
-            request.user!.email,
-            bookingEmailDetails(
-              `MH-${result.bookingId}`,
-              `${request.user!.name} ${request.user!.surname ?? ""}`.trim(),
-              slot,
-              result.partySize,
-              result.description,
-              allergens,
-            ),
-            "update",
-          ).catch((err) => {
-            request.log.error(
-              { err, bookingId },
-              "Failed to send booking update email",
-            );
-          });
-        } catch (err) {
-          request.log.error(
-            { err, bookingId },
-            "Failed to prepare booking update email",
-          );
-        }
+      if (hasChanges && request.user?.email) {
+        void sendBookingNotification(
+          emailSender,
+          request.user.email,
+          bookingEmailDetails(
+            `MH-${result.bookingId}`,
+            `${request.user.name} ${request.user.surname ?? ""}`.trim(),
+            slot,
+            result.partySize,
+            result.description,
+            allergens,
+          ),
+          "update",
+        );
       }
+
       return reply.status(StatusCodes.OK).send(result);
     },
   );
