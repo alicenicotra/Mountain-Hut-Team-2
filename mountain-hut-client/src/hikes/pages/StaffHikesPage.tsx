@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router";
 import { getRegisteredHikes } from "../api/hikes-api.ts";
 import { useHikeParties, type MembersByHike } from "../hooks/useHikeParties.ts";
 import type { PartyMember, StaffHike } from "../types/hike.ts";
@@ -172,6 +173,15 @@ function StaffHikeCard({
             Emergency contact: {hike.emergencyContactPhone}
           </a>
         )}
+        {/* MH-260: the full details to pass to rescue services */}
+        <Link
+          to={`/employee/hikes/${hike.id}/emergency`}
+          aria-label={`Emergency details for ${hike.hiker.name} ${hike.hiker.surname}`}
+          className="inline-flex items-center gap-1 font-semibold text-red-700 hover:underline sm:ml-auto"
+        >
+          <Icon name="shield" className="w-4 h-4" />
+          Emergency details
+        </Link>
       </div>
     </li>
   );

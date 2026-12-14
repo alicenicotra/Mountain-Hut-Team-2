@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { Link } from "react-router";
 import Icon from "../../shared/components/Icon.tsx";
 import { hoursLate } from "./group-alerts.ts";
 import { useOverdueAlerts, type OverdueBanner } from "./overdue-alerts-context.ts";
@@ -72,7 +73,16 @@ function Banner({ alert, others, error, acknowledge, snooze }: OverdueBanner) {
           )}
         </div>
 
-        <div className="flex justify-end gap-2 md:ml-auto">
+        <div className="flex flex-wrap justify-end gap-2 md:ml-auto">
+          {/* MH-260: everything rescue services need. Does not mark the alert as read */}
+          <Link
+            to={`/employee/hikes/${alert.hikeId}/emergency`}
+            aria-label={`Emergency details for ${name}`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100"
+          >
+            <Icon name="shield" className="w-4 h-4" />
+            Emergency details
+          </Link>
           <button
             type="button"
             onClick={snooze}
