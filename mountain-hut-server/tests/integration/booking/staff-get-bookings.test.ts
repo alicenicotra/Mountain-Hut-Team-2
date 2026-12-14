@@ -7,24 +7,17 @@ import {
   it,
   vi,
 } from "vitest";
-import argon2 from "argon2";
 
 import { buildApp } from "#src/server";
-import {
-  reservationsTable,
-  tablesTable,
-  timeSlotTable,
-  usersTable,
-  type UserType,
-} from "#src/db/schema";
+import { reservationsTable, tablesTable, timeSlotTable } from "#src/db/schema";
 import { getMockedDatabase } from "../helpers/db.ts";
 import { resetTestDatabase } from "../../test-database.ts";
 import { loginAndGetCookie } from "../helpers/auth.ts";
-import { formatHutDate, randomPhone } from "../../utils.ts";
+import { formatHutDate, seedRandomUserWithRole } from "../../utils.ts";
 import { StatusCodes } from "http-status-codes";
 import type { FullUser } from "#src/users/user-repository";
 
-// ------ Initialize app and mock database
+// ------ initialize app and mock database
 vi.mock("#src/db/database", async () => {
   const { createMockDatabaseModule } = await import("../helpers/db.ts");
   return createMockDatabaseModule();
@@ -39,30 +32,12 @@ let employee: FullUser;
 let hikerCookie = "";
 let employeeCookie = "";
 
-async function seedRandomUserWithRole(type: UserType): Promise<FullUser> {
-  const passwordHash = await argon2.hash(TEST_PASSWORD);
-  const data = {
-    email: `${type}@hut.test`,
-    passwordHash,
-    name: `${type}`,
-    surname: `${type}`,
-    phoneNumber: randomPhone(),
-    type,
-    notes: "Test notes",
-    emergencyContact: randomPhone(),
-  };
-
-  const [user] = await testDb.insert(usersTable).values(data).returning();
-
-  return { id: user.id, ...data };
-}
-
 beforeAll(async () => await app.ready());
 
 beforeEach(async () => {
   await resetTestDatabase(client);
-  hiker = await seedRandomUserWithRole("HIKER");
-  employee = await seedRandomUserWithRole("EMPLOYEE");
+  hiker = await seedRandomUserWithRole(testDb, "HIKER");
+  employee = await seedRandomUserWithRole(testDb, "EMPLOYEE");
   employeeCookie = await loginAndGetCookie(app, employee.email, TEST_PASSWORD);
   hikerCookie = await loginAndGetCookie(app, hiker.email, TEST_PASSWORD);
 });
