@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { cancelBooking, getMyBookings } from "../api/bookings-api.ts";
 import { getTables } from "../../slots/api/slots-api.ts";
 import AuthShell from "../../shared/components/AuthShell.tsx";
 import ConfirmDialog from "../../shared/components/ConfirmDialog.tsx";
 import Icon, { type IconName } from "../../shared/components/Icon.tsx";
 import ChangeBookingPanel from "../components/ChangeBookingPanel.tsx";
+import OfferBanner from "../components/OfferBanner.tsx";
+import WaitingList, { type WaitingListAction } from "../components/WaitingList.tsx";
+import { useMyWaitingList } from "../hooks/useMyWaitingList.ts";
+import { isLiveOffer } from "../rules/waiting-list-rules.ts";
+import type { WaitingListEntry } from "../types/waiting-list.ts";
 import { CHANGE_WINDOW_MS, changeBlockReason, isPast, slotStartMs } from "../rules/booking-rules.ts";
 import type { MyBooking } from "../types/booking.ts";
 import type { Table } from "../../slots/types/slot.ts";
@@ -46,6 +51,23 @@ function changeInfo(b: MyBooking): { text: string; open: boolean } | null {
   }
 }
 
+// MH-269: one list at a time instead of one long page
+type TabId = "upcoming" | "waiting-list" | "past";
+
+const TABS: { id: TabId; title: string; label: string; icon: IconName }[] = [
+  { id: "upcoming", title: "Upcoming", label: "Upcoming bookings", icon: "calendar" },
+  { id: "waiting-list", title: "Waiting list", label: "Waiting list requests", icon: "clock" },
+  { id: "past", title: "Past", label: "Past and cancelled bookings", icon: "archive" },
+];
+
+// ?tab=waiting-list opens that tab directly (e.g. from an offer email)
+function tabFromUrl(value: string | null): TabId | null {
+  return TABS.some((t) => t.id === value) ? (value as TabId) : null;
+}
+
+const emptyPanel =
+  "rounded-xl border-2 border-dashed border-stone-300 bg-stone-50/60 px-4 py-8 text-center text-base text-stone-500";
+
 interface Loaded {
   bookings: MyBooking[];
   tableCodes: Map<number, string>;
@@ -59,6 +81,9 @@ export default function MyBookingsPage() {
   const [cancellingId, setCancellingId] = useState<number | null>(null);
   const [confirmingCancel, setConfirmingCancel] = useState<MyBooking | null>(null); // booking waiting for confirmation
   const [notice, setNotice] = useState<string | null>(null);
+  const waiting = useMyWaitingList(); // MH-269
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<TabId | null>(() => tabFromUrl(searchParams.get("tab"))); // null: not chosen yet
 
   useEffect(() => {
     let ignore = false;
@@ -90,6 +115,22 @@ export default function MyBookingsPage() {
     setReloadKey((k) => k + 1);
   }
 
+  // MH-269: the request leaves the list; an accepted offer becomes a booking, shown in Upcoming
+  function handleWaitingListDone(entry: WaitingListEntry, action: WaitingListAction) {
+    waiting.remove(entry.id);
+    setNotice(
+      {
+        accept: "Offer accepted: your booking is confirmed.",
+        decline: "You declined the offer and left the waiting list.",
+        withdraw: "You left the waiting list.",
+      }[action],
+    );
+    if (action === "accept") {
+      setTab("upcoming");
+      setReloadKey((k) => k + 1);
+    }
+  }
+
   async function handleCancel(bookingId: number) {
     setNotice(null);
     setError(null);
@@ -114,6 +155,24 @@ export default function MyBookingsPage() {
     .sort((a, b) => `${b.date} ${b.from}`.localeCompare(`${a.date} ${a.from}`));
 
   const tableLabel = (tableId: number) => data?.tableCodes.get(tableId) ?? `#${tableId}`;
+
+  const waitingEntries = waiting.entries ?? [];
+  const liveOffers = waitingEntries.filter((e) => isLiveOffer(e));
+  const counts: Record<TabId, number> = {
+    upcoming: upcoming.length,
+    "waiting-list": waitingEntries.length,
+    past: past.length,
+  };
+  const loaded = data !== null && waiting.settled;
+  const hasAnything = (data?.bookings.length ?? 0) > 0 || waitingEntries.length > 0;
+
+  // open on the first tab with something in it, once everything is loaded
+  // (React's "adjust state while rendering" pattern: no extra effect and no flash of the wrong tab)
+  if (tab === null && loaded) {
+    setTab(TABS.find((t) => counts[t.id] > 0)?.id ?? "upcoming");
+  }
+  const activeTab = tab ?? "upcoming";
+  const currentTab = TABS.find((t) => t.id === activeTab)!;
 
   function renderBooking(b: MyBooking, index: number) {
     const status = STATUS_STYLE[b.status];
@@ -243,7 +302,20 @@ export default function MyBookingsPage() {
         </Notice>
       )}
 
-      {!error && !data && (
+      {waiting.error && (
+        <Notice size="lg" className="flex-wrap mb-5">
+          <span>Could not load your waiting list: {waiting.error}</span>
+          <button
+            type="button"
+            onClick={waiting.reload}
+            className="ml-auto text-sm font-semibold underline cursor-pointer"
+          >
+            Retry
+          </button>
+        </Notice>
+      )}
+
+      {!error && !loaded && (
         <div className="space-y-3" aria-label="Loading bookings">
           {[0, 1].map((i) => (
             <div key={i} className="h-32 rounded-2xl bg-stone-200 animate-pulse" />
@@ -251,7 +323,7 @@ export default function MyBookingsPage() {
         </div>
       )}
 
-      {data && data.bookings.length === 0 && (
+      {loaded && !hasAnything && (
         <div className="flex flex-col items-center gap-4 py-10 text-center">
           <span className="flex items-center justify-center w-16 h-16 rounded-full bg-green-50 text-green-700 animate-pop-in">
             <Icon name="calendar" className="w-8 h-8" />
@@ -267,34 +339,100 @@ export default function MyBookingsPage() {
         </div>
       )}
 
-      {data && data.bookings.length > 0 && (
-        <div className="space-y-8">
-          <section>
-            <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-green-700">
-              <Icon name="calendar" className="w-5 h-5" />
-              Upcoming
-            </h2>
-            {upcoming.length > 0 ? (
-              <ul className="space-y-4">{upcoming.map(renderBooking)}</ul>
-            ) : (
-              <p className="rounded-xl border-2 border-dashed border-stone-300 bg-stone-50/60 px-4 py-8 text-center text-base text-stone-500">
-                No upcoming bookings.{" "}
-                <Link to="/booking" className="font-semibold text-green-700 underline">
-                  Book a table
-                </Link>
-              </p>
-            )}
-          </section>
-
-          {past.length > 0 && (
-            <section>
-              <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-stone-500">
-                <Icon name="clock" className="w-5 h-5" />
-                Past & cancelled
-              </h2>
-              <ul className="space-y-4 opacity-80">{past.map(renderBooking)}</ul>
-            </section>
+      {loaded && hasAnything && (
+        <div className="space-y-5">
+          {activeTab !== "waiting-list" && (
+            <OfferBanner offers={liveOffers} onShow={() => setTab("waiting-list")} />
           )}
+
+          {/* same tabs as My hikes */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div
+              role="tablist"
+              aria-label="Booking categories"
+              className="flex sm:grid flex-1 sm:grid-cols-3 gap-1 sm:gap-1.5 rounded-2xl border border-stone-200 bg-stone-100/80 p-1 sm:p-1.5"
+            >
+              {TABS.map((t) => {
+                const selected = activeTab === t.id;
+                const offerWaiting = t.id === "waiting-list" && liveOffers.length > 0;
+                return (
+                  <button
+                    key={t.id}
+                    id={`tab-${t.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    aria-controls={`panel-${t.id}`}
+                    onClick={() => setTab(t.id)}
+                    className={`flex flex-auto items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap rounded-xl px-2 py-2.5 text-sm font-semibold transition-all cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-green-600/40 ${
+                      selected
+                        ? "bg-white text-green-700 shadow-xs border border-stone-200/80"
+                        : "text-stone-600 hover:text-stone-900 hover:bg-white/50"
+                    }`}
+                  >
+                    <Icon name={t.icon} className="hidden sm:block w-4 h-4 shrink-0" />
+                    <span>{t.title}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs ${
+                        offerWaiting
+                          ? "bg-sky-600 text-white"
+                          : selected
+                            ? "bg-green-100 text-green-800"
+                            : "bg-stone-200/80 text-stone-600"
+                      }`}
+                    >
+                      {counts[t.id]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <Link
+              to="/booking"
+              className="inline-flex shrink-0 items-center justify-center gap-2 sm:ml-auto rounded-xl bg-green-600 px-5 py-2.5 text-base font-semibold text-white shadow-md transition-all hover:bg-green-500 hover:shadow-lg active:bg-green-700"
+            >
+              <Icon name="plus" className="w-5 h-5" />
+              Book a table
+            </Link>
+          </div>
+
+          <section
+            role="tabpanel"
+            id={`panel-${activeTab}`}
+            aria-label={currentTab.label}
+          >
+            {activeTab === "upcoming" &&
+              (upcoming.length > 0 ? (
+                <ul className="space-y-4">{upcoming.map(renderBooking)}</ul>
+              ) : (
+                <p className={emptyPanel}>
+                  No upcoming bookings.{" "}
+                  <Link to="/booking" className="font-semibold text-green-700 underline">
+                    Book a table
+                  </Link>
+                </p>
+              ))}
+
+            {activeTab === "waiting-list" &&
+              (waitingEntries.length > 0 ? (
+                <WaitingList entries={waitingEntries} onDone={handleWaitingListDone} onStale={waiting.reload} />
+              ) : (
+                <p className={emptyPanel}>
+                  You're not on any waiting list. When a meal is full, you can join its waiting list from{" "}
+                  <Link to="/booking" className="font-semibold text-green-700 underline">
+                    Book a table
+                  </Link>
+                  .
+                </p>
+              ))}
+
+            {activeTab === "past" &&
+              (past.length > 0 ? (
+                <ul className="space-y-4 opacity-80">{past.map(renderBooking)}</ul>
+              ) : (
+                <p className={emptyPanel}>No past or cancelled bookings.</p>
+              ))}
+          </section>
         </div>
       )}
 

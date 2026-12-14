@@ -1,0 +1,32 @@
+import { useCallback, useEffect, useState } from "react";
+import { getMyWaitingList } from "../api/waiting-list-api.ts";
+import type { WaitingListEntry } from "../types/waiting-list.ts";
+
+// MH-269: the logged-in hiker's waiting list requests and offers
+export function useMyWaitingList() {
+  const [entries, setEntries] = useState<WaitingListEntry[] | null>(null); // null until the first answer
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let ignore = false;
+    getMyWaitingList()
+      .then((list) => {
+        if (ignore) return;
+        setEntries(list);
+        setError(null);
+      })
+      .catch((err: Error) => {
+        if (!ignore) setError(err.message);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [reloadKey]);
+
+  const reload = useCallback(() => setReloadKey((k) => k + 1), []);
+  // after withdraw, decline or accept the request is no longer listed
+  const remove = useCallback((id: number) => setEntries((list) => (list ?? []).filter((e) => e.id !== id)), []);
+
+  return { entries, error, settled: entries !== null || error !== null, reload, remove };
+}
