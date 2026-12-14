@@ -1,15 +1,22 @@
-import { bookingEmailDetails } from "../services/booking-email-details.ts";
-import { positiveIdField, bookingPartySizeField } from "#src/shared/fields";
-import { sendRouteError } from "#src/shared/errors";
 import type { FastifyInstance } from "fastify";
+import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { StatusCodes } from "http-status-codes";
 import { z } from "zod";
-import { BookingError } from "../services/booking.ts";
-import { changeBookingWithDetails } from "../services/change-booking.ts";
-import {
-  sendBookingUpdate,
-} from "../services/booking-notification.ts";
-import { SmtpEmailSender, type EmailSender } from "../../notifications/sender.ts";
+
 import { requireHiker } from "#src/shared/hooks/require-role";
+import {
+  positiveIdField,
+  coercedPositiveIdField,
+  bookingPartySizeField,
+} from "#src/shared/fields";
+import { bookingEmailDetails } from "#src/booking/services/booking-email-details";
+import { changeBookingWithDetails } from "#src/booking/services/change-booking";
+import { sendBookingUpdate } from "#src/booking/services/booking-notification";
+import { emailSender } from "#src/notifications/sender";
+
+const bookingParamSchema = z.object({
+  bookingId: coercedPositiveIdField,
+});
 
 const changeSchema = z
   .object({
@@ -29,12 +36,10 @@ const changeSchema = z
     },
   );
 
-export async function changeBookingRoutes(
-  app: FastifyInstance,
-  options: { emailSender?: EmailSender } = {},
-) {
-  const mailSender = options.emailSender ?? new SmtpEmailSender();
-  app.patch(
+export async function changeBookingRoutes(app: FastifyInstance) {
+  const typed = app.withTypeProvider<ZodTypeProvider>();
+
+  typed.patch(
     "/bookings/:bookingId",
     {
       preHandler: requireHiker,
@@ -44,70 +49,52 @@ export async function changeBookingRoutes(
         description: `Roles: \`HIKER\`. Moves a booking to another slot, changes the party size,
 or both. It is allowed within 48 hours of creating the booking, and the
 new slot must still start at least 2 hours later.`,
-        operationId: "changeBooking",
-        // params: bookingParamSchema,
-        // body: changeSchema,
-        // response: {
-        //   200: changedBookingSchema.describe("Booking changed"),
-        //   400: errorSchema.describe("Invalid booking id or body"),
-        //   401: errorSchema.describe("Nobody is signed in"),
-        //   403: errorSchema.describe(
-        //     "The signed-in user does not have the right role",
-        //   ),
-        //   404: errorSchema.describe(
-        //     "The slot does not exist, or the booking does not exist or belongs to someone else",
-        //   ),
-        //   409: errorSchema.describe(
-        //     "The booking is not `PLACED`, the 48 hours are over, the 2-hour limit has passed, the hiker already has a booking in that slot, or there are not enough seats.",
-        //   ),
-        // },
+        params: bookingParamSchema,
+        body: changeSchema,
       },
     },
     async (request, reply) => {
-      const rawId = (request.params as { bookingId: string }).bookingId;
-      const bookingId = Number(rawId);
-      const parsed = changeSchema.safeParse(request.body);
+      const { bookingId } = request.params;
 
-      if (
-        !/^[1-9]\d*$/.test(rawId) ||
-        !Number.isSafeInteger(bookingId) ||
-        !parsed.success
-      ) {
-        return reply.status(400).send({
-          error: "Invalid booking ID or request body",
-          ...(!parsed.success ? { details: parsed.error.issues } : {}),
-        });
-      }
+      const {
+        booking: result,
+        slot,
+        allergens,
+        hasChanges,
+      } = await changeBookingWithDetails({
+        ...request.body,
+        bookingId,
+        userId: request.user!.id,
+      });
 
-      try {
-        const {
-          booking: result,
-          slot,
-          allergens,
-          hasChanges,
-        } = await changeBookingWithDetails({
-          ...parsed.data,
-          bookingId,
-          userId: request.user!.id,
-        });
-
-        // The database transaction has already committed. SMTP is best effort.
-        if (hasChanges && request.user!.email) {
-          try {
-            void sendBookingUpdate(mailSender, request.user!.email, bookingEmailDetails(
-              `MH-${result.bookingId}`, `${request.user!.name} ${request.user!.surname ?? ""}`.trim(),
-              slot, result.partySize, result.description, allergens,
-            )).catch((err) => {
-              request.log.error({ err, bookingId }, "Failed to send booking update email");
-            });
-          } catch (err) {
-            request.log.error({ err, bookingId }, "Failed to prepare booking update email");
-          }
+      // The database transaction has already committed. SMTP is best effort.
+      if (hasChanges && request.user!.email) {
+        try {
+          void sendBookingUpdate(
+            emailSender,
+            request.user!.email,
+            bookingEmailDetails(
+              `MH-${result.bookingId}`,
+              `${request.user!.name} ${request.user!.surname ?? ""}`.trim(),
+              slot,
+              result.partySize,
+              result.description,
+              allergens,
+            ),
+          ).catch((err) => {
+            request.log.error(
+              { err, bookingId },
+              "Failed to send booking update email",
+            );
+          });
+        } catch (err) {
+          request.log.error(
+            { err, bookingId },
+            "Failed to prepare booking update email",
+          );
         }
-        return reply.status(200).send(result);
-      } catch (error) {
-        return sendRouteError(request, reply, error, BookingError);
       }
+      return reply.status(StatusCodes.OK).send(result);
     },
   );
 }

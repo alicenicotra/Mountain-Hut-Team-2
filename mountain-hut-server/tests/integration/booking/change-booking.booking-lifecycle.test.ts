@@ -8,7 +8,7 @@ import {
   vi,
 } from "vitest";
 import argon2 from "argon2";
-import { asc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import {
   reservationsTable,
   usersTable,
@@ -388,7 +388,7 @@ describe("MH-77: Integration tests — Change Booking lifecycle", () => {
         });
 
         expect(response.statusCode).toBe(500);
-        expect(response.json()).toEqual({ error: "Internal server error" });
+        expect(response.json()).toEqual({ error: "Internal Server Error" });
       } finally {
         spy.mockRestore();
       }
