@@ -28,7 +28,7 @@ function Banner({ alert, others, error, acknowledge, snooze }: OverdueBanner) {
   const name = [hike.hiker.name, hike.hiker.surname].filter(Boolean).join(" ");
 
   return (
-    <section aria-labelledby={titleId} className="border-b border-red-200 bg-red-50 animate-fade-up">
+    <section aria-labelledby={titleId} className="border-b border-red-200 bg-red-50 animate-fade-up print:hidden">
       {/* On phones everything stacks; from md the buttons go on the right */}
       <div className="max-w-5xl mx-auto px-4 py-3 flex flex-col gap-3 md:flex-row md:items-center md:gap-x-6">
         {/* Read aloud when it appears or changes, without moving the focus */}

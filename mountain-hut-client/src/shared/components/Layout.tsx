@@ -24,7 +24,7 @@ export default function Layout() {
   return (
     // MH-205: overdue hiker alerts on every page, for staff only
     <OverdueAlertsProvider>
-    <div className="min-h-screen flex flex-col bg-stone-50 text-stone-800 pt-14 overflow-x-clip">
+    <div className="min-h-screen flex flex-col bg-stone-50 text-stone-800 pt-14 overflow-x-clip print:bg-white print:text-black print:pt-0">
       <a
         href="#main"
         onClick={skipToContent}
@@ -44,7 +44,7 @@ export default function Layout() {
         <Outlet />
       </main>
 
-      <footer className="relative z-20 text-sm text-stone-600 py-4 bg-white/85 backdrop-blur-lg backdrop-saturate-150 border-t border-white/50">
+      <footer className="print:hidden relative z-20 text-sm text-stone-600 py-4 bg-white/85 backdrop-blur-lg backdrop-saturate-150 border-t border-white/50">
         <div className="max-w-5xl mx-auto px-4 flex flex-wrap items-center justify-center sm:justify-between gap-x-6 gap-y-1">
           <span className="flex items-center gap-2 font-semibold text-[#175735]">
             <BrandIcon className="w-7 h-7" />

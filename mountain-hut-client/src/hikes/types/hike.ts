@@ -59,3 +59,35 @@ export interface StaffHike extends Hike {
     phoneNumber: string | null;
   };
 }
+
+// MH-25: GET /hikes/:id/emergency-details (staff only), for rescue services
+export interface EmergencyDetails {
+  id: number;
+  destination: string;
+  routeDescription: string;
+  intermediatePoints: string[];
+  departureAt: string;
+  expectedReturnAt: string;
+  completedAt: string | null;
+  outcome: HikeOutcome | null;
+  emergencyContactPhone: string | null;
+  hiker: {
+    name: string;
+    surname: string | null;
+    phoneNumber: string | null;
+  };
+  partySize: number; // the hiker included
+  partyMembers: {
+    id: number;
+    name: string;
+    surname: string | null;
+    phoneNumber: string | null;
+  }[];
+  overdue: {
+    isOverdue: boolean;
+    hoursOverdue: number | null;
+    alertCount: number;
+    latestSequenceNumber: number | null;
+    latestNotifiedAt: string | null;
+  };
+}
