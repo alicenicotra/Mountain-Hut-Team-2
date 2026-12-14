@@ -1,18 +1,17 @@
-import { bookingEmailDetails } from "../services/booking-email-details.ts";
-import { positiveIdField, bookingPartySizeField } from "#src/shared/fields";
-import { sendRouteError, sendValidationError } from "#src/shared/errors";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+
+import { positiveIdField, bookingPartySizeField } from "#src/shared/fields";
+import { sendRouteError, sendValidationError } from "#src/shared/errors";
+import { requireHiker } from "#src/shared/hooks/require-role";
+import { SmtpEmailSender, type EmailSender } from "#src/notifications/sender";
+
 import { BookingError, createBooking } from "../services/booking.ts";
-import {
-  SmtpEmailSender,
-  type EmailSender,
-} from "../../notifications/sender.ts";
 import { listBookingsForUser } from "../services/list-bookings.ts";
 import {
+  bookingEmailDetails,
   sendBookingConfirmation,
 } from "../services/booking-notification.ts";
-import { requireHiker } from "#src/shared/hooks/require-role";
 
 export interface BookingRoutesOptions {
   emailSender?: EmailSender;
@@ -101,7 +100,11 @@ hiker can have one active booking per slot.`,
       const parsed = bookingSchema.safeParse(request.body);
 
       if (!parsed.success) {
-        return sendValidationError(reply, "Invalid request body", parsed.error.issues);
+        return sendValidationError(
+          reply,
+          "Invalid request body",
+          parsed.error.issues,
+        );
       }
 
       try {
@@ -121,14 +124,25 @@ hiker can have one active booking per slot.`,
         // Send email to hiker
         try {
           const reference = `MH-${booking.reservations[0]?.reservationId ?? booking.slotId}`;
-          const hikerName = `${request.user!.name} ${request.user!.surname}`.trim();
-          const details = bookingEmailDetails(reference, hikerName, booking, booking.partySize,
-            booking.description, booking.allergens.map((allergen) => allergen.name));
+          const hikerName =
+            `${request.user!.name} ${request.user!.surname}`.trim();
+          const details = bookingEmailDetails(
+            reference,
+            hikerName,
+            booking,
+            booking.partySize,
+            booking.description,
+            booking.allergens.map((allergen) => allergen.name),
+          );
 
           // This is a bit hacky, but:
           // 1. The `requireHiker` prehandler ensures that the user is a registered hiker
           // 2. The database schema forces hikers to always have an email address
-          sendBookingConfirmation(mailSender, request.user!.email ?? "", details).catch((err) => {
+          sendBookingConfirmation(
+            mailSender,
+            request.user!.email ?? "",
+            details,
+          ).catch((err) => {
             request.log.error(err, "Failed to send booking confirmation email");
           });
         } catch (err) {

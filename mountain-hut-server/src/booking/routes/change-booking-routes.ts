@@ -9,9 +9,11 @@ import {
   coercedPositiveIdField,
   bookingPartySizeField,
 } from "#src/shared/fields";
-import { bookingEmailDetails } from "#src/booking/services/booking-email-details";
 import { changeBookingWithDetails } from "#src/booking/services/change-booking";
-import { sendBookingUpdate } from "#src/booking/services/booking-notification";
+import {
+  sendBookingUpdate,
+  bookingEmailDetails,
+} from "#src/booking/services/booking-notification";
 import { emailSender } from "#src/notifications/sender";
 
 const bookingParamSchema = z.object({

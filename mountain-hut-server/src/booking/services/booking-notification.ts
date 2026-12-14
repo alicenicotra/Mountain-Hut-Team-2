@@ -1,5 +1,6 @@
 import { dayFmt, timeFmt, esc } from "../../notifications/utils.ts";
 import type { EmailSender } from "../../notifications/sender.ts";
+import { hutSlotStartMs } from "../rules/booking-rules.ts";
 
 export interface BookingConfirmation {
   reference: string;
@@ -10,16 +11,34 @@ export interface BookingConfirmation {
   requirements?: string;
 }
 
+export function bookingEmailDetails(
+  reference: string,
+  hikerName: string,
+  slot: { date: string; from: string; to: string },
+  partySize: number,
+  description: string | null | undefined,
+  allergens: readonly string[],
+): BookingConfirmation {
+  return {
+    reference,
+    hikerName,
+    slotStart: new Date(hutSlotStartMs(slot.date, slot.from)),
+    slotEnd: new Date(hutSlotStartMs(slot.date, slot.to)),
+    partySize,
+    requirements: formatBookingRequirements(description, allergens),
+  };
+}
+
 export function formatBookingRequirements(
   description: string | null | undefined,
   allergens: readonly string[] = [],
 ): string | undefined {
   const details = description?.trim();
-  const allergyDetails = allergens.length > 0
-    ? `Allergens: ${allergens.join(", ")}`
-    : undefined;
+  const allergyDetails =
+    allergens.length > 0 ? `Allergens: ${allergens.join(", ")}` : undefined;
 
-  if (allergyDetails && details) return `${allergyDetails}. Details: ${details}`;
+  if (allergyDetails && details)
+    return `${allergyDetails}. Details: ${details}`;
   return allergyDetails ?? details ?? undefined;
 }
 
@@ -50,16 +69,18 @@ export function renderBookingConfirmation(
   const slot = `${timeFmt.format(b.slotStart)}–${timeFmt.format(b.slotEnd)}`;
   const req = b.requirements?.trim() || "None";
 
-  const subject = kind === "confirmation"
-    ? `Booking confirmation ${b.reference}`
-    : kind === "update"
-      ? `Booking updated ${b.reference}`
-      : `Booking canceled ${b.reference}`;
-  const message = kind === "confirmation"
-    ? "your booking has been confirmed."
-    : kind === "update"
-      ? "your booking has been updated."
-      : "your booking has been canceled.";
+  const subject =
+    kind === "confirmation"
+      ? `Booking confirmation ${b.reference}`
+      : kind === "update"
+        ? `Booking updated ${b.reference}`
+        : `Booking canceled ${b.reference}`;
+  const message =
+    kind === "confirmation"
+      ? "your booking has been confirmed."
+      : kind === "update"
+        ? "your booking has been updated."
+        : "your booking has been canceled.";
   const text = [
     `Hello ${b.hikerName},`,
     message,
@@ -95,5 +116,8 @@ export async function sendBookingCancellation(
   to: string,
   booking: BookingConfirmation,
 ): Promise<void> {
-  await sender.send({ to, ...renderBookingConfirmation(booking, "cancellation") });
+  await sender.send({
+    to,
+    ...renderBookingConfirmation(booking, "cancellation"),
+  });
 }
