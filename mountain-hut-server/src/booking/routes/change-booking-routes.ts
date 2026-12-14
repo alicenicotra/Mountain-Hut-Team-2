@@ -11,7 +11,7 @@ import {
 } from "#src/shared/fields";
 import { changeBookingWithDetails } from "#src/booking/services/change-booking";
 import {
-  sendBookingUpdate,
+  sendBookingNotification,
   bookingEmailDetails,
 } from "#src/booking/services/booking-notification";
 import { emailSender } from "#src/notifications/sender";
@@ -72,7 +72,7 @@ new slot must still start at least 2 hours later.`,
       // The database transaction has already committed. SMTP is best effort.
       if (hasChanges && request.user!.email) {
         try {
-          void sendBookingUpdate(
+          void sendBookingNotification(
             emailSender,
             request.user!.email,
             bookingEmailDetails(
@@ -83,6 +83,7 @@ new slot must still start at least 2 hours later.`,
               result.description,
               allergens,
             ),
+            "update",
           ).catch((err) => {
             request.log.error(
               { err, bookingId },

@@ -10,7 +10,7 @@ import { BookingError, createBooking } from "../services/booking.ts";
 import { listBookingsForUser } from "../services/list-bookings.ts";
 import {
   bookingEmailDetails,
-  sendBookingConfirmation,
+  sendBookingNotification,
 } from "../services/booking-notification.ts";
 
 export interface BookingRoutesOptions {
@@ -138,10 +138,11 @@ hiker can have one active booking per slot.`,
           // This is a bit hacky, but:
           // 1. The `requireHiker` prehandler ensures that the user is a registered hiker
           // 2. The database schema forces hikers to always have an email address
-          sendBookingConfirmation(
+          sendBookingNotification(
             mailSender,
             request.user!.email ?? "",
             details,
+            "confirmation",
           ).catch((err) => {
             request.log.error(err, "Failed to send booking confirmation email");
           });

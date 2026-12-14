@@ -8,7 +8,7 @@ import { BookingError } from "../services/booking.ts";
 import { cancelBookingWithDetails } from "../services/cancel-booking.ts";
 import {
   bookingEmailDetails,
-  sendBookingCancellation,
+  sendBookingNotification,
 } from "../services/booking-notification.ts";
 
 export async function cancelBookingRoutes(
@@ -66,7 +66,7 @@ reservations for this booking are set to \`CANCELED\`, releasing the seats.`,
         });
 
         if (request.user!.email) {
-          void sendBookingCancellation(
+          void sendBookingNotification(
             mailSender,
             request.user!.email,
             bookingEmailDetails(
@@ -77,6 +77,7 @@ reservations for this booking are set to \`CANCELED\`, releasing the seats.`,
               description,
               allergens,
             ),
+            "cancellation",
           ).catch((err) => {
             request.log.error(
               { err, bookingId },
