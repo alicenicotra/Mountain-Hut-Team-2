@@ -64,8 +64,11 @@ function Banner({ alert, others, error, acknowledge, snooze }: OverdueBanner) {
           {(others > 0 || error) && (
             <div className="space-y-1 text-sm">
               {others > 0 && (
-                <p className="text-stone-600">
-                  +{others} more overdue {others === 1 ? "hiker" : "hikers"}
+                <p>
+                  {/* All the overdue hikers are listed, in red, on Active hikes */}
+                  <Link to="/employee/hikes" className="font-medium text-stone-700 underline hover:text-red-700">
+                    +{others} more overdue {others === 1 ? "hiker" : "hikers"}
+                  </Link>
                 </p>
               )}
               {error && <p className="text-red-700">Could not mark it as read: {error}. Please try again.</p>}
@@ -73,30 +76,33 @@ function Banner({ alert, others, error, acknowledge, snooze }: OverdueBanner) {
           )}
         </div>
 
-        <div className="flex flex-wrap justify-end gap-2 md:ml-auto">
+        {/* Two rows: the two answers to the alert, then the emergency details under them */}
+        <div className="flex flex-col items-end gap-2 md:ml-auto">
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={snooze}
+              className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50 cursor-pointer"
+            >
+              Remind me later
+            </button>
+            <button
+              type="button"
+              onClick={acknowledge}
+              className="rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-red-700 cursor-pointer"
+            >
+              OK, I'm on it
+            </button>
+          </div>
           {/* MH-260: everything rescue services need. Does not mark the alert as read */}
           <Link
             to={`/employee/hikes/${alert.hikeId}/emergency`}
             aria-label={`Emergency details for ${name}`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100"
           >
             <Icon name="shield" className="w-4 h-4" />
             Emergency details
           </Link>
-          <button
-            type="button"
-            onClick={snooze}
-            className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50 cursor-pointer"
-          >
-            Remind me later
-          </button>
-          <button
-            type="button"
-            onClick={acknowledge}
-            className="rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-red-700 cursor-pointer"
-          >
-            OK, I'm on it
-          </button>
         </div>
       </div>
     </section>

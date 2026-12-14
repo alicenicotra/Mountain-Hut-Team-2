@@ -43,7 +43,7 @@ function Phone({ phone }: { phone: string | null }) {
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-3">
-      <dt className="w-44 shrink-0 text-stone-500 print:text-black">{label}</dt>
+      <dt className="w-40 shrink-0 text-stone-500 print:text-black">{label}</dt>
       <dd className="min-w-0 text-stone-900">{children}</dd>
     </div>
   );
@@ -67,91 +67,108 @@ function StatusBadge({ details }: { details: EmergencyDetails }) {
   );
 }
 
+// A group inside a card: a small heading over its facts, a line between groups
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="space-y-2 border-t border-stone-200 pt-4 first-of-type:border-t-0 first-of-type:pt-0 print:border-black print:pt-2">
+      <h3 className="text-sm font-semibold uppercase tracking-wider text-green-800 print:text-black">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+// Two cards side by side: who to call, and where and when
 function Details({ details }: { details: EmergencyDetails }) {
   const { overdue } = details;
   return (
-    <div className="grid gap-6 md:grid-cols-2 print:grid-cols-2 print:gap-3">
-      <section aria-label="Hiker" className={`${card} space-y-4`}>
-        <SectionTitle icon="user" title="Hiker" />
-        <Facts>
-          <Fact label="Name">{fullName(details.hiker)}</Fact>
-          <Fact label="Phone">
-            <Phone phone={details.hiker.phoneNumber} />
-          </Fact>
-        </Facts>
-      </section>
+    <div className="grid items-start gap-6 md:grid-cols-[2fr_3fr] print:grid-cols-[2fr_3fr] print:gap-3">
+      <div className={`${card} space-y-4 print:space-y-2`}>
+        <SectionTitle icon="users" title="People" hint="Who is out, and who to call" />
 
-      <section aria-label="Emergency contact" className={`${card} space-y-4`}>
-        <SectionTitle icon="phone" title="Emergency contact" />
-        <Facts>
-          <Fact label="Phone">
-            <Phone phone={details.emergencyContactPhone} />
-          </Fact>
-        </Facts>
-      </section>
+        <Group title="Hiker">
+          <Facts>
+            <Fact label="Name">{fullName(details.hiker)}</Fact>
+            <Fact label="Phone">
+              <Phone phone={details.hiker.phoneNumber} />
+            </Fact>
+          </Facts>
+        </Group>
 
-      <section aria-label="Party" className={`${card} space-y-4`}>
-        <SectionTitle icon="users" title="Party" hint="The hiker included" />
-        <Facts>
-          <Fact label="Party size">{details.partySize}</Fact>
-        </Facts>
-        {details.partyMembers.length > 0 ? (
-          <ul aria-label="Party members" className="space-y-2 text-base">
-            {details.partyMembers.map((member) => (
-              <li key={member.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                <span className="inline-flex items-center gap-1.5 text-stone-900">
-                  <Icon name="user" className="w-4 h-4 text-stone-400 print:hidden" />
-                  {fullName(member)}
+        <Group title="Emergency contact">
+          <Facts>
+            <Fact label="Phone">
+              <Phone phone={details.emergencyContactPhone} />
+            </Fact>
+          </Facts>
+        </Group>
+
+        <Group title="Party">
+          <Facts>
+            <Fact label="Party size">{`${details.partySize} (hiker included)`}</Fact>
+          </Facts>
+          {details.partyMembers.length > 0 ? (
+            <ul aria-label="Party members" className="space-y-2 text-base">
+              {details.partyMembers.map((member) => (
+                <li key={member.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                  <span className="inline-flex items-center gap-1.5 text-stone-900">
+                    <Icon name="user" className="w-4 h-4 text-stone-400 print:hidden" />
+                    {fullName(member)}
+                  </span>
+                  <Phone phone={member.phoneNumber} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            details.partySize > 1 && <p className="text-stone-500 print:text-black">No companions named</p>
+          )}
+        </Group>
+      </div>
+
+      <div className={`${card} space-y-4 print:space-y-2`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <SectionTitle icon="map" title="Hike & times" hint="Where they went, and when" />
+          <StatusBadge details={details} />
+        </div>
+
+        <Group title="Hike">
+          <Facts>
+            <Fact label="Destination">
+              <span className="font-semibold">{details.destination}</span>
+            </Fact>
+            <Fact label="Route">
+              <span className="whitespace-pre-line">{details.routeDescription}</span>
+            </Fact>
+            <Fact label="Passage points">
+              {details.intermediatePoints.length > 0 ? details.intermediatePoints.join(" → ") : "None"}
+            </Fact>
+          </Facts>
+        </Group>
+
+        <Group title="Times">
+          <Facts>
+            <Fact label="Departure">{formatEmergencyTime(details.departureAt)}</Fact>
+            <Fact label="Expected return">
+              <span className="font-semibold">{formatEmergencyTime(details.expectedReturnAt)}</span>
+            </Fact>
+            {overdue.isOverdue && overdue.hoursOverdue !== null && (
+              <Fact label="Overdue by">
+                <span className="font-semibold text-red-700 print:text-black">
+                  {overdue.hoursOverdue} {overdue.hoursOverdue === 1 ? "hour" : "hours"}
                 </span>
-                <Phone phone={member.phoneNumber} />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          details.partySize > 1 && <p className="text-stone-500 print:text-black">No companions named</p>
-        )}
-      </section>
-
-      <section aria-label="Times" className={`${card} space-y-4`}>
-        <SectionTitle icon="clock" title="Times" />
-        <Facts>
-          <Fact label="Departure">{formatEmergencyTime(details.departureAt)}</Fact>
-          <Fact label="Expected return">
-            <span className="font-semibold">{formatEmergencyTime(details.expectedReturnAt)}</span>
-          </Fact>
-          {overdue.isOverdue && overdue.hoursOverdue !== null && (
-            <Fact label="Overdue by">
-              <span className="font-semibold text-red-700 print:text-black">
-                {overdue.hoursOverdue} {overdue.hoursOverdue === 1 ? "hour" : "hours"}
-              </span>
+              </Fact>
+            )}
+            <Fact label="Returned">
+              {details.completedAt ? formatEmergencyTime(details.completedAt) : "Not yet"}
             </Fact>
-          )}
-          <Fact label="Returned">
-            {details.completedAt ? formatEmergencyTime(details.completedAt) : "Not yet"}
-          </Fact>
-          {overdue.alertCount > 0 && (
-            <Fact label="Overdue alerts sent">
-              {overdue.alertCount}
-              {overdue.latestNotifiedAt && ` (latest ${formatEmergencyTime(overdue.latestNotifiedAt)})`}
-            </Fact>
-          )}
-        </Facts>
-      </section>
-
-      <section aria-label="Hike" className={`${card} space-y-4 md:col-span-2 print:col-span-2`}>
-        <SectionTitle icon="map" title="Hike" />
-        <Facts>
-          <Fact label="Destination">
-            <span className="font-semibold">{details.destination}</span>
-          </Fact>
-          <Fact label="Route">
-            <span className="whitespace-pre-line">{details.routeDescription}</span>
-          </Fact>
-          <Fact label="Passage points">
-            {details.intermediatePoints.length > 0 ? details.intermediatePoints.join(" → ") : "None"}
-          </Fact>
-        </Facts>
-      </section>
+            {overdue.alertCount > 0 && (
+              <Fact label="Overdue alerts sent">
+                {overdue.alertCount}
+                {overdue.latestNotifiedAt && ` (latest ${formatEmergencyTime(overdue.latestNotifiedAt)})`}
+              </Fact>
+            )}
+          </Facts>
+        </Group>
+      </div>
     </div>
   );
 }
@@ -212,12 +229,29 @@ export default function EmergencyDetailsPage() {
         />
       </div>
 
-      <Link
-        to="/employee/hikes"
-        className="inline-flex items-center gap-1 font-medium text-green-700 hover:underline print:hidden"
-      >
-        ← Back to Active hikes
-      </Link>
+      {/* One slim row: the way back and the status on the left, the actions on the right */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3 shadow-sm animate-fade-up print:hidden">
+        <Link to="/employee/hikes" className="inline-flex items-center gap-1 font-medium text-green-700 hover:underline">
+          ← Active hikes
+        </Link>
+        {details && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={copyDetails} className={secondaryButton}>
+              <Icon name={copy === "copied" ? "check" : "copy"} className="w-5 h-5" />
+              {copy === "copied" ? "Copied" : "Copy details"}
+            </button>
+            <button type="button" onClick={() => window.print()} className={primaryButton}>
+              <Icon name="book" className="w-5 h-5" />
+              Print
+            </button>
+          </div>
+        )}
+        {/* Read aloud; on screen the button says "Copied". Only a failure takes a line */}
+        <p role="status" className={copy === "failed" ? "w-full text-base text-red-700" : "sr-only"}>
+          {copy === "copied" && "Copied. You can paste the details into a message."}
+          {copy === "failed" && "Could not copy. Select the text and copy it by hand."}
+        </p>
+      </div>
 
       {current.state === "loading" && (
         <p role="status" className={`${card} flex items-center gap-3 text-stone-500`}>
@@ -252,30 +286,10 @@ export default function EmergencyDetailsPage() {
       {details && (
         <>
           {/* Only on paper: the photo header is not printed */}
+          {/* Only on paper; the status is printed in the Hike & times card */}
           <h1 className="hidden print:block text-2xl font-bold">
             Emergency details – Hike #{details.id} · {fullName(details.hiker)}
           </h1>
-
-          <div className={`${card} flex flex-wrap items-center justify-between gap-3`}>
-            <StatusBadge details={details} />
-            <div className="flex flex-wrap items-center gap-2 print:hidden">
-              <button type="button" onClick={copyDetails} className={secondaryButton}>
-                <Icon name="copy" className="w-5 h-5" />
-                Copy details
-              </button>
-              <button type="button" onClick={() => window.print()} className={primaryButton}>
-                <Icon name="book" className="w-5 h-5" />
-                Print
-              </button>
-            </div>
-            {copy !== "idle" && (
-              <p role="status" className={`w-full text-base print:hidden ${copy === "copied" ? "text-green-700" : "text-red-700"}`}>
-                {copy === "copied"
-                  ? "Copied. You can paste the details into a message."
-                  : "Could not copy. Select the text on the page and copy it by hand."}
-              </p>
-            )}
-          </div>
 
           <Details details={details} />
         </>
