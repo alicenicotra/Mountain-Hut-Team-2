@@ -304,3 +304,16 @@ describe("MyBookingsPage waiting list requests", () => {
     expect(screen.queryByText(/Could not load your waiting list/)).not.toBeInTheDocument();
   });
 });
+
+describe("MyBookingsPage before the waiting list API exists", () => {
+  it("shows the bookings without any waiting list error", async () => {
+    vi.clearAllMocks();
+    vi.mocked(getMyBookings).mockResolvedValue([booking()]);
+    vi.mocked(getMyWaitingList).mockRejectedValue(new ApiError(404, "Route GET:/api/v1/waiting-list/mine not found"));
+    renderPage();
+
+    expect(await screen.findByText("Confirmed")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(tab("Waiting list")).toHaveTextContent("0");
+  });
+});

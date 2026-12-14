@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getMyWaitingList } from "../api/waiting-list-api.ts";
+import { ApiError } from "../../shared/api/client.ts";
 import type { WaitingListEntry } from "../types/waiting-list.ts";
 
 // MH-269: the logged-in hiker's waiting list requests and offers
@@ -17,7 +18,14 @@ export function useMyWaitingList() {
         setError(null);
       })
       .catch((err: Error) => {
-        if (!ignore) setError(err.message);
+        if (ignore) return;
+        // 404: the server has no waiting list API yet (MH-265), so there is nothing to show, not an error
+        if (err instanceof ApiError && err.status === 404) {
+          setEntries([]);
+          setError(null);
+        } else {
+          setError(err.message);
+        }
       });
     return () => {
       ignore = true;
