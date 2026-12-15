@@ -189,15 +189,19 @@ test.describe('emergency details for staff (MH-25)', () => {
     const { fullName, phone, hike } = await hikerWithHike(request, 24 * HOUR)
     await logIn(page, EMPLOYEE)
     await page.goto(emergencyUrl(hike.id))
+    // The hike leaves tomorrow
+    await expect(page.getByText('Not departed yet', { exact: true })).toBeVisible()
 
     await page.getByRole('button', { name: 'Copy details' }).click()
     await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
 
-    const text = await page.evaluate(() => navigator.clipboard.readText())
+    // A string, because the types of the E2E tests do not include the browser ones
+    const text = await page.evaluate<string>('navigator.clipboard.readText()')
     // One fact per line; the Windows clipboard can use \r\n
     const lines = text.split(/\r?\n/)
     expect(lines).toEqual(
       expect.arrayContaining([
+        'Status: Not departed yet',
         `Hiker: ${fullName}`,
         `Hiker phone: ${phone}`,
         `Emergency contact phone: ${hike.emergencyContactPhone}`,
