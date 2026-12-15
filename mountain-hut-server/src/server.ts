@@ -13,6 +13,7 @@ import { availabilityRoutes } from "#src/booking/routes/availability-routes";
 import { bookingRoutes } from "#src/booking/routes/booking-routes";
 import { cancelBookingRoutes } from "#src/booking/routes/cancel-booking-routes";
 import { changeBookingRoutes } from "#src/booking/routes/change-booking-routes";
+import { reservationNotificationRoutes } from "#src/booking/routes/reservation-notification-routes";
 import { dishRoutes } from "#src/menus/dishes/dish-routes";
 import { mealRoutes } from "#src/menus/meals/meal-routes";
 import { env } from "#src/config";
@@ -68,6 +69,7 @@ export function buildApp(opts: FastifyServerOptions = {}) {
   server.register(changeBookingRoutes, { prefix: BASE_URL });
   server.register(staffBookingRoutes, { prefix: BASE_URL });
   server.register(cancelBookingRoutes, { prefix: BASE_URL });
+  server.register(reservationNotificationRoutes, { prefix: BASE_URL });
 
   server.register(hikeRoutes, { prefix: `${BASE_URL}/hikes` });
 

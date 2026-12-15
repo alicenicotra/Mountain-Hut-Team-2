@@ -347,3 +347,33 @@ export const overdueNotificationsTable = sqliteTable(
     ),
   ],
 );
+
+export type ReservationNotificationType = "MODIFIED" | "CANCELLED";
+
+export interface ReservationChangeItem {
+  field: string;
+  before: string | null;
+  after: string | null;
+}
+
+// MH-241 / MH-243: in-app notifications for hikers when staff modify or cancel a reservation
+export const reservationNotificationsTable = sqliteTable(
+  "reservation_notifications",
+  {
+    id: int().primaryKey({ autoIncrement: true }),
+    reservationId: int("reservation_id")
+      .notNull()
+      .references(() => reservationsTable.id, { onDelete: "cascade" }),
+    userId: int("user_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "cascade" }),
+    type: text().notNull().$type<ReservationNotificationType>(),
+    changes: text({ mode: "json" })
+      .$type<ReservationChangeItem[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    reason: text(),
+    read: int({ mode: "boolean" }).notNull().default(false),
+    createdAt: text("created_at").notNull(),
+  },
+);
