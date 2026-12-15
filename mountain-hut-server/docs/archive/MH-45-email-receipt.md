@@ -48,7 +48,7 @@ The script performs these checks:
 
 1. Ensures local, unauthenticated SMTP settings and that Mailpit is reachable.
 2. Generates a unique `MH45-...` booking reference.
-3. Calls the application's `sendBookingConfirmation()` function using the real
+3. Calls the application's `sendBookingNotification()` function using the real
    `SmtpEmailSender` implementation.
 4. Searches Mailpit by that reference and checks the **actual received message**.
 5. Confirms the recipient, exact subject and both plain-text/HTML contents.
@@ -91,7 +91,7 @@ booking reference (`MH-<id>`) is generated and a confirmation email is dispatche
 asynchronously to the authenticated hiker (`request.user.email`).
 
 Integration verification:
-- Automated tests in `tests/integration/booking/booking-routes.booking-endpoints.test.ts` verify that `sendBookingConfirmation`
+- Automated tests in `tests/integration/booking/booking-routes.booking-endpoints.test.ts` verify that `sendBookingNotification`
   is invoked with the hiker's email, reference, party size, and slot dates.
 - Failed or invalid booking attempts do not trigger any email.
 - Real SMTP sending verified via Gmail/SMTP relay.

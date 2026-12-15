@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+
 import {
   renderBookingConfirmation,
-  sendBookingUpdate,
+  sendBookingNotification,
 } from "#src/booking/services/booking-notification";
 
 const booking = {
@@ -26,7 +27,12 @@ describe("MH-175 update email", () => {
   });
   it("passes one correctly addressed message to the sender", async () => {
     const send = vi.fn().mockResolvedValue(undefined);
-    await sendBookingUpdate({ send }, "hiker@example.test", booking);
+    await sendBookingNotification(
+      { send },
+      "hiker@example.test",
+      booking,
+      "update",
+    );
     expect(send).toHaveBeenCalledExactlyOnceWith({
       to: "hiker@example.test",
       ...renderBookingConfirmation(booking, "update"),

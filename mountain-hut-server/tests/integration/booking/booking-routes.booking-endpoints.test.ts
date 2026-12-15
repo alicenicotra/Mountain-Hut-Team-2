@@ -400,7 +400,7 @@ describe("POST /api/v1/bookings — MH-18 integration", () => {
   it("sends a confirmation email to the hiker when a booking is placed", async () => {
     const confirmationModule =
       await import("#src/booking/services/booking-notification");
-    const sendSpy = vi.spyOn(confirmationModule, "sendBookingConfirmation");
+    const sendSpy = vi.spyOn(confirmationModule, "sendBookingNotification");
 
     const response = await postBooking({ slotId: 1, partySize: 2 });
     expect(response.statusCode).toBe(201);
@@ -412,6 +412,7 @@ describe("POST /api/v1/bookings — MH-18 integration", () => {
         partySize: 2,
         reference: expect.stringMatching(/^MH-/),
       }),
+      "confirmation",
     );
 
     sendSpy.mockRestore();
@@ -1117,7 +1118,7 @@ describe("MH-78: allergens integration (MH-05)", () => {
       const confirmation =
         await import("#src/booking/services/booking-notification");
       const spy = vi
-        .spyOn(confirmation, "sendBookingConfirmation")
+        .spyOn(confirmation, "sendBookingNotification")
         .mockRejectedValueOnce(new Error("SMTP unavailable"));
       try {
         const response = await postBooking({ slotId: 1, partySize: 2 });
@@ -1151,7 +1152,7 @@ describe("MH-78: allergens integration (MH-05)", () => {
       const confirmation =
         await import("#src/booking/services/booking-notification");
       const emailSpy = vi
-        .spyOn(confirmation, "sendBookingConfirmation")
+        .spyOn(confirmation, "sendBookingNotification")
         .mockResolvedValueOnce(true);
 
       try {
@@ -1164,6 +1165,7 @@ describe("MH-78: allergens integration (MH-05)", () => {
             reference: "MH-1",
             hikerName: "",
           }),
+          "confirmation",
         );
       } finally {
         createSpy.mockRestore();
@@ -1322,7 +1324,7 @@ describe("MH-78: allergens integration (MH-05)", () => {
       async (_name, extra, expected) => {
         const confirmationModule =
           await import("#src/booking/services/booking-notification");
-        const sendSpy = vi.spyOn(confirmationModule, "sendBookingConfirmation");
+        const sendSpy = vi.spyOn(confirmationModule, "sendBookingNotification");
         try {
           const response = await postBooking({
             slotId: 1,
@@ -1335,6 +1337,7 @@ describe("MH-78: allergens integration (MH-05)", () => {
             expect.anything(),
             emails[1],
             expect.objectContaining({ requirements: expected }),
+            "confirmation",
           );
         } finally {
           sendSpy.mockRestore();

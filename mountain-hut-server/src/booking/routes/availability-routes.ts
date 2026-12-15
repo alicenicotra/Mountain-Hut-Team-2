@@ -1,27 +1,13 @@
 import { sendValidationError } from "#src/shared/errors";
-import { coercedPositiveIdField } from "#src/shared/fields";
+import { coercedPositiveIdField, dateField } from "#src/shared/fields";
 import type { FastifyInstance } from "fastify";
 import { StatusCodes } from "http-status-codes";
 import { z } from "zod";
 
 import { getAvailability } from "../services/availability.ts";
 
-const realDate = (value: string): boolean => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return false;
-
-  const [, year, month, day] = match.map(Number);
-  const parsed = new Date(Date.UTC(year, month - 1, day));
-
-  return (
-    parsed.getUTCFullYear() === year &&
-    parsed.getUTCMonth() === month - 1 &&
-    parsed.getUTCDate() === day
-  );
-};
-
 const querySchema = z.object({
-  date: z.string().refine(realDate),
+  date: dateField,
   partySize: coercedPositiveIdField.max(1000).default(1),
   slotId: coercedPositiveIdField.optional(),
 });

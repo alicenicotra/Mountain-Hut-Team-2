@@ -47,3 +47,38 @@ export async function requireOwnedPlacedBooking(
 
   return selected;
 }
+
+/**
+ * Validate the authenticated actor (hiker or staff), booking visibility, and
+ * booking state. Staff may access any placed booking; hikers only their own.
+ * Must be called inside the caller's existing transaction.
+ */
+export async function requirePlacedBookingForActor(
+  tx: DbExecutor,
+  actorId: number,
+  bookingId: number,
+) {
+  const actor = await findBookingUser(tx, actorId);
+
+  if (!actor) {
+    throw new BookingError(404, "User not found");
+  }
+
+  const isStaff = actor.type === "EMPLOYEE" || actor.type === "WARDEN";
+  if (actor.type !== "HIKER" && !isStaff) {
+    throw new BookingError(403, "Only hikers or staff can change bookings");
+  }
+
+  const selected = await findReservation(tx, bookingId);
+
+  // Do not disclose another user's booking or its status to a hiker.
+  if (!selected || (!isStaff && selected.userId !== actorId)) {
+    throw new BookingError(404, "Booking not found");
+  }
+
+  if (selected.status !== "PLACED") {
+    throw new BookingError(409, "Only placed bookings may be changed");
+  }
+
+  return { actor, isStaff, selected };
+}
