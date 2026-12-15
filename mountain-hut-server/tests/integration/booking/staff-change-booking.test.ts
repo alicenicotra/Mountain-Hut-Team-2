@@ -1,0 +1,276 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { StatusCodes } from "http-status-codes";
+
+import { buildApp } from "#src/server";
+import {
+  reservationsTable,
+  tableAvailabilityTable,
+  tablesTable,
+  timeSlotTable,
+} from "#src/db/schema";
+import { getMockedDatabase } from "../helpers/db.ts";
+import { resetTestDatabase } from "../../test-database.ts";
+import { loginAndGetCookie } from "../helpers/auth.ts";
+import {
+  formatHutDate,
+  seedRandomUserWithRole,
+  TEST_PASSWORD,
+} from "../../utils.ts";
+import type { FullUser } from "#src/users/user-repository";
+
+// ------ initialize app and mock database
+vi.mock("#src/db/database", async () => {
+  const { createMockDatabaseModule } = await import("../helpers/db.ts");
+  return createMockDatabaseModule();
+});
+const { db: testDb, client, cleanup } = await getMockedDatabase();
+const app = await buildApp({ logger: false });
+
+// ------ shared variables
+let hiker: FullUser;
+let otherHiker: FullUser;
+let employee: FullUser;
+
+let hikerCookie = "";
+let otherHikerCookie = "";
+let employeeCookie = "";
+
+beforeAll(async () => await app.ready());
+
+beforeEach(async () => {
+  await resetTestDatabase(client);
+  hiker = await seedRandomUserWithRole(testDb, "HIKER");
+  otherHiker = await seedRandomUserWithRole(testDb, "HIKER", "OTHER_HIKER");
+  employee = await seedRandomUserWithRole(testDb, "EMPLOYEE");
+
+  employeeCookie = await loginAndGetCookie(app, employee.email, TEST_PASSWORD);
+  otherHikerCookie = await loginAndGetCookie(
+    app,
+    otherHiker.email,
+    TEST_PASSWORD,
+  );
+  hikerCookie = await loginAndGetCookie(app, hiker.email, TEST_PASSWORD);
+});
+
+afterAll(async () => {
+  await app.close();
+  client.close();
+  cleanup();
+});
+
+describe("PATCH /api/v1/bookings/:bookingId", () => {
+  it("allows staff to change partySize, slotId, and clear description with table reallocation", async () => {
+    const nearDate = formatHutDate(1); // < 48h, valid for staff before slot start
+    const laterDate = formatHutDate(4);
+
+    const [t2, t4] = await testDb
+      .insert(tablesTable)
+      .values([
+        { code: "T2", seats: 2 },
+        { code: "T4", seats: 4 },
+      ])
+      .returning();
+
+    const [slot1, slot2] = await testDb
+      .insert(timeSlotTable)
+      .values([
+        { date: nearDate, from: "19:00", to: "21:00" },
+        { date: laterDate, from: "19:00", to: "21:00" },
+      ])
+      .returning();
+
+    await testDb.insert(tableAvailabilityTable).values([
+      { slotId: slot1.id, tableId: t2.id },
+      { slotId: slot1.id, tableId: t4.id },
+      { slotId: slot2.id, tableId: t2.id },
+      { slotId: slot2.id, tableId: t4.id },
+    ]);
+
+    const [booking] = await testDb
+      .insert(reservationsTable)
+      .values({
+        userId: hiker.id,
+        slotId: slot1.id,
+        tableId: t2.id,
+        partySize: 2,
+        status: "PLACED",
+        description: "Vegetarian",
+      })
+      .returning();
+
+    // Increase partySize from 2 to 4 (reallocates from T2 to T4) and clear description
+    const res = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/bookings/${booking.id}`,
+      headers: { cookie: employeeCookie },
+      payload: { partySize: 4, description: null },
+    });
+
+    expect(res.statusCode).toBe(StatusCodes.OK);
+    expect(res.json()).toEqual({
+      bookingId: booking.id,
+      status: "PLACED",
+      partySize: 4,
+      description: null,
+      date: nearDate,
+      slot: { id: slot1.id, from: "19:00", to: "21:00" },
+      hiker: {
+        id: hiker.id,
+        name: hiker.name,
+        surname: hiker.surname,
+        phoneNumber: hiker.phoneNumber,
+        email: hiker.email,
+      },
+      tables: [{ id: t4.id, code: "T4", seats: 4 }],
+    });
+
+    // Move to slot2 with partySize 6 (splits across T2 and T4)
+    const moveRes = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/bookings/${booking.id}`,
+      headers: { cookie: employeeCookie },
+      payload: { slotId: slot2.id, partySize: 6 },
+    });
+
+    expect(moveRes.statusCode).toBe(StatusCodes.OK);
+    expect(moveRes.json().slot).toEqual({
+      id: slot2.id,
+      from: "19:00",
+      to: "21:00",
+    });
+    expect(moveRes.json().tables).toHaveLength(2);
+  });
+
+  it("rejects staff late changes after slot start, non-placed bookings, and insufficient seats", async () => {
+    const pastDate = formatHutDate(-1);
+    const futureDate = formatHutDate(5);
+
+    const [t2] = await testDb
+      .insert(tablesTable)
+      .values([{ code: "T2", seats: 2 }])
+      .returning();
+
+    const [pastSlot, futureSlot] = await testDb
+      .insert(timeSlotTable)
+      .values([
+        { date: pastDate, from: "12:00", to: "14:00" },
+        { date: futureDate, from: "12:00", to: "14:00" },
+      ])
+      .returning();
+
+    await testDb.insert(tableAvailabilityTable).values([
+      { slotId: pastSlot.id, tableId: t2.id },
+      { slotId: futureSlot.id, tableId: t2.id },
+    ]);
+
+    const [pastBooking, canceledBooking, futureBooking] = await testDb
+      .insert(reservationsTable)
+      .values([
+        {
+          userId: hiker.id,
+          slotId: pastSlot.id,
+          tableId: t2.id,
+          partySize: 2,
+          status: "PLACED",
+        },
+        {
+          userId: hiker.id,
+          slotId: futureSlot.id,
+          tableId: t2.id,
+          partySize: 2,
+          status: "CANCELED",
+        },
+        {
+          userId: hiker.id,
+          slotId: futureSlot.id,
+          tableId: t2.id,
+          partySize: 2,
+          status: "PLACED",
+        },
+      ])
+      .returning();
+
+    const lateRes = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/bookings/${pastBooking.id}`,
+      headers: { cookie: employeeCookie },
+      payload: { partySize: 1 },
+    });
+    expect(lateRes.statusCode).toBe(409);
+
+    const canceledRes = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/bookings/${canceledBooking.id}`,
+      headers: { cookie: employeeCookie },
+      payload: { partySize: 1 },
+    });
+    expect(canceledRes.statusCode).toBe(409);
+    expect(canceledRes.json()).toEqual({
+      error: "Only placed bookings may be changed",
+    });
+
+    const noSeatsRes = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/bookings/${futureBooking.id}`,
+      headers: { cookie: employeeCookie },
+      payload: { partySize: 5 },
+    });
+    expect(noSeatsRes.statusCode).toBe(409);
+    expect(noSeatsRes.json()).toEqual({
+      error: "Not enough available seats for this time slot",
+    });
+  });
+
+  it("prevents hikers from editing another hiker's booking and allows editing their own", async () => {
+    const futureDate = formatHutDate(5);
+    const [t4] = await testDb
+      .insert(tablesTable)
+      .values([{ code: "T4", seats: 4 }])
+      .returning();
+
+    const [slot] = await testDb
+      .insert(timeSlotTable)
+      .values([{ date: futureDate, from: "19:00", to: "21:00" }])
+      .returning();
+
+    await testDb
+      .insert(tableAvailabilityTable)
+      .values({ slotId: slot.id, tableId: t4.id });
+
+    const [booking] = await testDb
+      .insert(reservationsTable)
+      .values({
+        userId: hiker.id,
+        slotId: slot.id,
+        tableId: t4.id,
+        partySize: 2,
+        status: "PLACED",
+      })
+      .returning();
+
+    const forbidden = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/bookings/${booking.id}`,
+      headers: { cookie: otherHikerCookie },
+      payload: { partySize: 3 },
+    });
+    expect(forbidden.statusCode).toBe(404);
+
+    const own = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/bookings/${booking.id}`,
+      headers: { cookie: hikerCookie },
+      payload: { partySize: 3 },
+    });
+    expect(own.statusCode).toBe(200);
+    expect(own.json().partySize).toBe(3);
+  });
+});

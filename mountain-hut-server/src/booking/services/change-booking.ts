@@ -1,14 +1,21 @@
-import { requireOwnedPlacedBooking } from "./booking-guards.ts";
-import { findBookingSlot, findActiveBooking, loadConfiguredTables, nonCanceledReservation, reservationSeatProjection, getReservationAllergenNames } from "../repositories/booking-repository.ts";
+import { requirePlacedBookingForActor } from "./booking-guards.ts";
+import {
+  findBookingSlot,
+  findBookingUser,
+  findActiveBooking,
+  loadConfiguredTables,
+  nonCanceledReservation,
+  getReservationAllergenNames,
+} from "../repositories/booking-repository.ts";
 import { and, eq } from "drizzle-orm";
 import { db } from "../../db/database.ts";
-import {
-  reservationsTable,
-} from "../../db/schema.ts";
+import { reservationsTable } from "../../db/schema.ts";
 import { allocateTables } from "../rules/allocation.ts";
 import { calculateFreeTables } from "../rules/free-tables.ts";
 import { BookingError } from "./booking.ts";
+import { hutSlotStartMs } from "../rules/booking-rules.ts";
 import { isBookingChangeAllowed } from "../rules/change-rules.ts";
+import type { BookingListItem } from "./list-bookings.ts";
 
 export interface ChangeBookingInput {
   bookingId: number;
@@ -34,137 +41,202 @@ export async function changeBooking(input: ChangeBookingInput) {
 }
 
 // Return the committed booking and its slot snapshot to the notification route.
-// Keep the original public service/HTTP response unchanged.
 export async function changeBookingWithDetails(input: ChangeBookingInput) {
   const { bookingId, userId } = input;
 
-  return db.transaction(async (tx) => {
-    const selected = await requireOwnedPlacedBooking(
-      tx, userId, bookingId, "change",
-    );
+  return db.transaction(
+    async (tx) => {
+      const { isStaff, selected } = await requirePlacedBookingForActor(
+        tx,
+        userId,
+        bookingId,
+      );
+      const ownerId = selected.userId;
+      const owner = await findBookingUser(tx, ownerId);
+      if (!owner) throw new BookingError(404, "User not found");
 
-    const originalRows = await tx.select().from(reservationsTable)
-      .where(and(
-        eq(reservationsTable.userId, userId),
-        eq(reservationsTable.slotId, selected.slotId),
-        eq(reservationsTable.status, "PLACED"),
-      ));
+      const originalRows = await tx
+        .select()
+        .from(reservationsTable)
+        .where(
+          and(
+            eq(reservationsTable.userId, ownerId),
+            eq(reservationsTable.slotId, selected.slotId),
+            eq(reservationsTable.status, "PLACED"),
+          ),
+        );
 
-    const allergens = await getReservationAllergenNames(tx, originalRows.map((row) => row.id));
+      const allergens = await getReservationAllergenNames(
+        tx,
+        originalRows.map((row) => row.id),
+      );
 
-    const originalCreatedAt = originalRows
-      .map((row) => row.createdAt)
-      .sort()[0];
-    const now = new Date();
-    const originalSlot = await findBookingSlot(tx, selected.slotId);
-    if (!originalSlot) throw new BookingError(404, "Original time slot not found");
-    if (!isBookingChangeAllowed(originalSlot.date, originalSlot.from, now)) {
-      throw new BookingError(409, "Changes require at least 48 hours before the original slot");
-    }
-
-    const slotId = input.slotId ?? selected.slotId;
-    const partySize = input.partySize ?? originalRows.reduce(
-      (sum, row) => sum + row.partySize, 0,
-    );
-
-    const slot = await findBookingSlot(tx, slotId);
-    if (!slot) throw new BookingError(404, "Time slot not found");
-    if (!isBookingChangeAllowed(slot.date, slot.from, now)) {
-      throw new BookingError(409, "Changes require at least 48 hours before the new slot");
-    }
-
-    // A hiker must still have at most one active booking for the target slot.
-    if (slotId !== selected.slotId) {
-      const duplicate = await findActiveBooking(tx, userId, slotId);
-      if (duplicate) {
-        throw new BookingError(409, "You already have a booking for this time slot");
+      const originalCreatedAt = originalRows
+        .map((row) => row.createdAt)
+        .sort()[0];
+      const now = new Date();
+      const originalSlot = await findBookingSlot(tx, selected.slotId);
+      if (!originalSlot)
+        throw new BookingError(404, "Original time slot not found");
+      if (isStaff) {
+        if (
+          now.getTime() >= hutSlotStartMs(originalSlot.date, originalSlot.from)
+        ) {
+          throw new BookingError(409, "Time slot has already started");
+        }
+      } else if (
+        !isBookingChangeAllowed(originalSlot.date, originalSlot.from, now)
+      ) {
+        throw new BookingError(
+          409,
+          "Changes require at least 48 hours before the original slot",
+        );
       }
-    }
 
-    const configuredTables = await loadConfiguredTables(tx, slotId);
+      const slotId = input.slotId ?? selected.slotId;
+      const partySize =
+        input.partySize ??
+        originalRows.reduce((sum, row) => sum + row.partySize, 0);
 
-    const activeReservations = await tx.select({
-      id: reservationsTable.id,
-      tableId: reservationsTable.tableId,
-      partySize: reservationsTable.partySize,
-    })
-      .from(reservationsTable)
-      .where(and(
-        eq(reservationsTable.slotId, slotId),
-        nonCanceledReservation(),
-      ));
+      const slot = await findBookingSlot(tx, slotId);
+      if (!slot) throw new BookingError(404, "Time slot not found");
+      if (isStaff) {
+        if (now.getTime() >= hutSlotStartMs(slot.date, slot.from)) {
+          throw new BookingError(409, "Time slot has already started");
+        }
+      } else if (!isBookingChangeAllowed(slot.date, slot.from, now)) {
+        throw new BookingError(
+          409,
+          "Changes require at least 48 hours before the new slot",
+        );
+      }
 
-    // Reallocate our own seats when editing the original slot; avoid counting
-    // them as occupied while still counting everybody else's reservations.
-    const originalIds = new Set(originalRows.map((row) => row.id));
-    const freeTables = calculateFreeTables(configuredTables, activeReservations.filter(
-      (reservation) => slotId !== selected.slotId || !originalIds.has(reservation.id),
-    ));
-    const allocation = allocateTables(freeTables, partySize);
-    if (!allocation) {
-      throw new BookingError(409, "Not enough available seats for this time slot");
-    }
+      // A hiker must still have at most one active booking for the target slot.
+      if (slotId !== selected.slotId) {
+        const duplicate = await findActiveBooking(tx, ownerId, slotId);
+        if (duplicate) {
+          throw new BookingError(
+            409,
+            isStaff
+              ? "Hiker already has a booking for this time slot"
+              : "You already have a booking for this time slot",
+          );
+        }
+      }
 
-    const description = input.description === undefined
-      ? selected.description
-      : input.description?.trim() || null;
+      const configuredTables = await loadConfiguredTables(tx, slotId);
 
-    // Preserve the ID used in the PATCH URL, and reuse other IDs if possible.
-    const orderedRows = [
-      selected,
-      ...originalRows.filter((row) => row.id !== selected.id).sort((a, b) => a.id - b.id),
-    ];
-    const changed: Array<{ id: number; tableId: number; seats: number }> = [];
+      const activeReservations = await tx
+        .select({
+          id: reservationsTable.id,
+          tableId: reservationsTable.tableId,
+          partySize: reservationsTable.partySize,
+        })
+        .from(reservationsTable)
+        .where(
+          and(eq(reservationsTable.slotId, slotId), nonCanceledReservation()),
+        );
 
-    for (let index = 0; index < allocation.length; index++) {
-      const assignment = allocation[index];
-      if (index < orderedRows.length) {
-        const [row] = await tx.update(reservationsTable)
-          .set({ slotId, tableId: assignment.tableId, partySize: assignment.seats, description })
-          .where(eq(reservationsTable.id, orderedRows[index].id))
-          .returning(reservationSeatProjection);
-        changed.push(row);
-      } else {
-        const [row] = await tx.insert(reservationsTable)
-          .values({
-            userId,
+      // Reallocate our own seats when editing the original slot; avoid counting
+      // them as occupied while still counting everybody else's reservations.
+      const originalIds = new Set(originalRows.map((row) => row.id));
+      const freeTables = calculateFreeTables(
+        configuredTables,
+        activeReservations.filter(
+          (reservation) =>
+            slotId !== selected.slotId || !originalIds.has(reservation.id),
+        ),
+      );
+      const allocation = allocateTables(freeTables, partySize);
+      if (!allocation) {
+        throw new BookingError(
+          409,
+          "Not enough available seats for this time slot",
+        );
+      }
+
+      const description =
+        input.description === undefined
+          ? selected.description
+          : input.description?.trim() || null;
+
+      // Preserve the ID used in the PATCH URL, and reuse other IDs if possible.
+      const orderedRows = [
+        selected,
+        ...originalRows
+          .filter((row) => row.id !== selected.id)
+          .sort((a, b) => a.id - b.id),
+      ];
+
+      for (let index = 0; index < allocation.length; index++) {
+        const assignment = allocation[index];
+        if (index < orderedRows.length) {
+          await tx
+            .update(reservationsTable)
+            .set({
+              slotId,
+              tableId: assignment.tableId,
+              partySize: assignment.seats,
+              description,
+            })
+            .where(eq(reservationsTable.id, orderedRows[index].id));
+        } else {
+          await tx.insert(reservationsTable).values({
+            userId: ownerId,
             slotId,
             tableId: assignment.tableId,
             partySize: assignment.seats,
             createdAt: originalCreatedAt,
             status: "PLACED",
             description,
-          })
-          .returning(reservationSeatProjection);
-        changed.push(row);
+          });
+        }
       }
-    }
 
-    for (const staleRow of orderedRows.slice(allocation.length)) {
-      await tx.delete(reservationsTable).where(eq(reservationsTable.id, staleRow.id));
-    }
+      for (const staleRow of orderedRows.slice(allocation.length)) {
+        await tx
+          .delete(reservationsTable)
+          .where(eq(reservationsTable.id, staleRow.id));
+      }
 
-    const hasChanges = slotId !== selected.slotId ||
-      partySize !== originalRows.reduce((sum, row) => sum + row.partySize, 0) ||
-      description !== selected.description;
+      const hasChanges =
+        slotId !== selected.slotId ||
+        partySize !==
+          originalRows.reduce((sum, row) => sum + row.partySize, 0) ||
+        description !== selected.description;
 
-    return {
-      hasChanges,
-      slot: { date: slot.date, from: slot.from, to: slot.to },
-      allergens,
-      booking: {
+      const booking: BookingListItem = {
         bookingId,
-        status: "PLACED" as const,
-        userId,
-        slotId,
+        status: "PLACED",
         partySize,
         description,
-        reservations: changed.map((row) => ({
-          reservationId: row.id,
-          tableId: row.tableId,
-          seats: row.seats,
+        date: slot.date,
+        slot: {
+          id: slot.id,
+          from: slot.from,
+          to: slot.to,
+        },
+        hiker: {
+          id: owner.id,
+          name: owner.name,
+          surname: owner.surname ?? null,
+          phoneNumber: owner.phoneNumber ?? null,
+          email: owner.email ?? null,
+        },
+        tables: allocation.map((assignment) => ({
+          id: assignment.tableId,
+          code: assignment.code,
+          seats: assignment.seats,
         })),
-      },
-    };
-  }, { behavior: "immediate" });
+      };
+
+      return {
+        hasChanges,
+        slot: { date: slot.date, from: slot.from, to: slot.to },
+        allergens,
+        booking,
+      };
+    },
+    { behavior: "immediate" },
+  );
 }

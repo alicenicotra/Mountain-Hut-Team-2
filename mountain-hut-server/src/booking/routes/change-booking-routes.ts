@@ -3,7 +3,7 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { StatusCodes } from "http-status-codes";
 import { z } from "zod";
 
-import { requireHiker } from "#src/shared/hooks/require-role";
+import { requireAccount } from "#src/shared/hooks/require-role";
 import {
   positiveIdField,
   coercedPositiveIdField,
@@ -44,13 +44,14 @@ export async function changeBookingRoutes(app: FastifyInstance) {
   typed.patch(
     "/bookings/:bookingId",
     {
-      preHandler: requireHiker,
+      preHandler: requireAccount,
       schema: {
         tags: ["Bookings"],
-        summary: "Change my booking",
-        description: `Roles: \`HIKER\`. Moves a booking to another slot, changes the party size,
-or both. It is allowed within 48 hours of creating the booking, and the
-new slot must still start at least 2 hours later.`,
+        summary: "Change a booking",
+        description: `Roles: \`HIKER\`, \`EMPLOYEE\`, \`WARDEN\`. Moves a booking to another slot,
+changes the party size, updates the description, or any combination. Hikers may
+only change their own bookings at least 48 hours before the slot; staff may
+change any placed booking until the slot starts.`,
         params: bookingParamSchema,
         body: changeSchema,
       },
@@ -70,7 +71,8 @@ new slot must still start at least 2 hours later.`,
       });
 
       // The database transaction has already committed. SMTP is best effort.
-      if (hasChanges && request.user?.email) {
+      // Staff-initiated notifications are handled in a separate story.
+      if (request.user?.type === "HIKER" && hasChanges && request.user.email) {
         void sendBookingNotification(
           emailSender,
           request.user.email,
