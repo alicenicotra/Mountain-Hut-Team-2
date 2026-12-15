@@ -25,16 +25,18 @@ const changeSchema = z
     slotId: positiveIdField.optional(),
     partySize: bookingPartySizeField.optional(),
     description: z.string().max(1000).nullable().optional(),
+    allergenIds: z.array(positiveIdField).optional(),
   })
   .strict()
   .refine(
     (value) =>
       value.slotId !== undefined ||
       value.partySize !== undefined ||
-      value.description !== undefined,
+      value.description !== undefined ||
+      value.allergenIds !== undefined,
     {
       message:
-        "At least one of slotId, partySize, or description must be supplied",
+        "At least one of slotId, partySize, description, or allergenIds must be supplied",
     },
   );
 
@@ -49,7 +51,8 @@ export async function changeBookingRoutes(app: FastifyInstance) {
         tags: ["Bookings"],
         summary: "Change a booking",
         description: `Roles: \`HIKER\`, \`EMPLOYEE\`, \`WARDEN\`. Moves a booking to another slot,
-changes the party size, updates the description, or any combination. Hikers may
+changes the party size, updates the description, replaces the allergens
+(\`allergenIds\`, where \`[]\` clears them), or any combination. Hikers may
 only change their own bookings at least 48 hours before the slot; staff may
 change any placed booking until the slot starts.`,
         params: bookingParamSchema,

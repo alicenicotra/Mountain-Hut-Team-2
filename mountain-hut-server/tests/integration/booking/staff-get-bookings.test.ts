@@ -183,6 +183,7 @@ describe("GET /api/v1/bookings", () => {
       status: "PLACED",
       partySize: 5,
       description: "No peanuts",
+      allergens: [],
       date: d1,
       slot: { id: slotLate.id, from: "19:00", to: "21:00" },
       hiker: {

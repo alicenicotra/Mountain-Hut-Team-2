@@ -1,16 +1,32 @@
 import { appendToGroup } from "#src/shared/collections";
-import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 
 import type { BookingListItem } from "../schemas/list-booking-schemas.ts";
+import { findReservationAllergens } from "../repositories/booking-repository.ts";
 import { db } from "#src/db/database";
 import {
-  allergensTable,
-  reservationAllergensTable,
   reservationsTable,
   tablesTable,
   timeSlotTable,
   usersTable,
 } from "#src/db/schema";
+
+type Allergen = { id: number; name: string };
+
+async function loadAllergensByReservation(reservationIds: number[]) {
+  const grouped = new Map<number, Allergen[]>();
+  for (const row of await findReservationAllergens(db, reservationIds)) {
+    appendToGroup(grouped, row.reservationId, { id: row.id, name: row.name });
+  }
+  return grouped;
+}
+
+/** Add allergens to a booking, skipping those repeated on its other tables. */
+function mergeAllergens(target: Allergen[], added: Allergen[] = []) {
+  for (const allergen of added) {
+    if (!target.some((a) => a.id === allergen.id)) target.push(allergen);
+  }
+}
 
 /** One logical booking may span several reservation rows (one per table). */
 export async function listBookingsForUser(userId: number) {
@@ -37,32 +53,7 @@ export async function listBookingsForUser(userId: number) {
     );
 
   const reservationIds = rows.map((r) => r.reservationId);
-  const allergensByReservation = new Map<
-    number,
-    Array<{ id: number; name: string }>
-  >();
-  if (reservationIds.length > 0) {
-    const allergenRows = await db
-      .select({
-        reservationId: reservationAllergensTable.reservationId,
-        allergenId: allergensTable.id,
-        name: allergensTable.name,
-      })
-      .from(reservationAllergensTable)
-      .innerJoin(
-        allergensTable,
-        eq(reservationAllergensTable.allergenId, allergensTable.id),
-      )
-      .where(inArray(reservationAllergensTable.reservationId, reservationIds))
-      .orderBy(asc(allergensTable.id));
-
-    for (const a of allergenRows) {
-      appendToGroup(allergensByReservation, a.reservationId, {
-        id: a.allergenId,
-        name: a.name,
-      });
-    }
-  }
+  const allergensByReservation = await loadAllergensByReservation(reservationIds);
 
   const bookings = new Map<
     string,
@@ -112,12 +103,10 @@ export async function listBookingsForUser(userId: number) {
       tableId: row.tableId,
       seats: row.seats,
     });
-    const resAllergens = allergensByReservation.get(row.reservationId) ?? [];
-    for (const allergen of resAllergens) {
-      if (!booking.allergens.some((a) => a.id === allergen.id)) {
-        booking.allergens.push(allergen);
-      }
-    }
+    mergeAllergens(
+      booking.allergens,
+      allergensByReservation.get(row.reservationId),
+    );
   }
   return Array.from(bookings.values());
 }
@@ -160,6 +149,9 @@ export async function listBookingsInRange(
       asc(reservationsTable.id),
     );
 
+  const allergensByReservation = await loadAllergensByReservation(
+    rows.map((row) => row.reservationId),
+  );
   const bookings = new Map<string, BookingListItem>();
 
   for (const row of rows) {
@@ -171,6 +163,7 @@ export async function listBookingsInRange(
         status: row.status,
         partySize: 0,
         description: row.description ?? null,
+        allergens: [],
         date: row.date,
         slot: {
           id: row.slotId,
@@ -190,6 +183,10 @@ export async function listBookingsInRange(
     }
 
     booking.partySize += row.seats;
+    mergeAllergens(
+      booking.allergens,
+      allergensByReservation.get(row.reservationId),
+    );
     if (row.status !== "CANCELED") {
       booking.tables.push({
         id: row.tableId,

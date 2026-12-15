@@ -5,11 +5,15 @@ import {
   findActiveBooking,
   loadConfiguredTables,
   nonCanceledReservation,
-  getReservationAllergenNames,
+  findReservationAllergens,
 } from "../repositories/booking-repository.ts";
-import { and, eq } from "drizzle-orm";
+import { AllergenRepository } from "#src/menus/allergens/allergen-repository";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../db/database.ts";
-import { reservationsTable } from "../../db/schema.ts";
+import {
+  reservationAllergensTable,
+  reservationsTable,
+} from "../../db/schema.ts";
 import { allocateTables } from "../rules/allocation.ts";
 import { calculateFreeTables } from "../rules/free-tables.ts";
 import { BookingError } from "./booking.ts";
@@ -25,6 +29,8 @@ export interface ChangeBookingInput {
   slotId?: number;
   partySize?: number;
   description?: string | null;
+  /** Replaces the booking's allergens; [] clears them, undefined keeps them. */
+  allergenIds?: number[];
 }
 
 /**
@@ -66,10 +72,17 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
           ),
         );
 
-      const allergens = await getReservationAllergenNames(
-        tx,
-        originalRows.map((row) => row.id),
-      );
+      // Every table row repeats the booking's allergens: keep each one once.
+      const originalAllergens = [
+        ...new Map(
+          (
+            await findReservationAllergens(
+              tx,
+              originalRows.map((row) => row.id),
+            )
+          ).map(({ id, name }) => [id, { id, name }]),
+        ).values(),
+      ];
 
       const originalCreatedAt = originalRows
         .map((row) => row.createdAt)
@@ -160,6 +173,19 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
           ? selected.description
           : input.description?.trim() || null;
 
+      let allergens = originalAllergens;
+      if (input.allergenIds !== undefined) {
+        const allergenIds = [...new Set(input.allergenIds)];
+        allergens =
+          allergenIds.length > 0
+            ? await AllergenRepository.findByIds(allergenIds, tx)
+            : [];
+        if (allergens.length !== allergenIds.length) {
+          throw new BookingError(400, "One or more allergen IDs are invalid");
+        }
+        allergens.sort((a, b) => a.id - b.id);
+      }
+
       // Preserve the ID used in the PATCH URL, and reuse other IDs if possible.
       const orderedRows = [
         selected,
@@ -168,6 +194,7 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
           .sort((a, b) => a.id - b.id),
       ];
 
+      const bookingRowIds: number[] = [];
       for (let index = 0; index < allocation.length; index++) {
         const assignment = allocation[index];
         if (index < orderedRows.length) {
@@ -180,16 +207,21 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
               description,
             })
             .where(eq(reservationsTable.id, orderedRows[index].id));
+          bookingRowIds.push(orderedRows[index].id);
         } else {
-          await tx.insert(reservationsTable).values({
-            userId: ownerId,
-            slotId,
-            tableId: assignment.tableId,
-            partySize: assignment.seats,
-            createdAt: originalCreatedAt,
-            status: "PLACED",
-            description,
-          });
+          const [inserted] = await tx
+            .insert(reservationsTable)
+            .values({
+              userId: ownerId,
+              slotId,
+              tableId: assignment.tableId,
+              partySize: assignment.seats,
+              createdAt: originalCreatedAt,
+              status: "PLACED",
+              description,
+            })
+            .returning({ id: reservationsTable.id });
+          bookingRowIds.push(inserted.id);
         }
       }
 
@@ -199,17 +231,35 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
           .where(eq(reservationsTable.id, staleRow.id));
       }
 
+      // Keep the same allergens on every table row, including new ones.
+      await tx
+        .delete(reservationAllergensTable)
+        .where(inArray(reservationAllergensTable.reservationId, bookingRowIds));
+      if (allergens.length > 0) {
+        await tx.insert(reservationAllergensTable).values(
+          bookingRowIds.flatMap((reservationId) =>
+            allergens.map(({ id }) => ({ reservationId, allergenId: id })),
+          ),
+        );
+      }
+
+      const allergensChanged =
+        allergens.length !== originalAllergens.length ||
+        allergens.some(({ id }) => !originalAllergens.some((a) => a.id === id));
+
       const hasChanges =
         slotId !== selected.slotId ||
         partySize !==
           originalRows.reduce((sum, row) => sum + row.partySize, 0) ||
-        description !== selected.description;
+        description !== selected.description ||
+        allergensChanged;
 
       const booking: BookingListItem = {
         bookingId,
         status: "PLACED",
         partySize,
         description,
+        allergens,
         date: slot.date,
         slot: {
           id: slot.id,
@@ -233,7 +283,7 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
       return {
         hasChanges,
         slot: { date: slot.date, from: slot.from, to: slot.to },
-        allergens,
+        allergens: allergens.map((allergen) => allergen.name),
         booking,
       };
     },

@@ -6,6 +6,7 @@ import {
   positiveIdField,
 } from "#src/shared/fields";
 import {
+  allergensTable,
   RESERVATION_STATUS,
   tablesTable,
   timeSlotTable,
@@ -28,6 +29,7 @@ export const bookingListItemSchema = z.object({
   status: z.enum(RESERVATION_STATUS),
   partySize: bookingPartySizeField,
   description: z.string().nullable(),
+  allergens: z.array(createSelectSchema(allergensTable)),
   date: dateField,
   slot: createSelectSchema(timeSlotTable).omit({ date: true }),
   hiker: createSelectSchema(usersTable).omit({

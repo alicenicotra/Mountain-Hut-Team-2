@@ -11,6 +11,8 @@ import { StatusCodes } from "http-status-codes";
 
 import { buildApp } from "#src/server";
 import {
+  allergensTable,
+  reservationAllergensTable,
   reservationsTable,
   tableAvailabilityTable,
   tablesTable,
@@ -120,6 +122,7 @@ describe("PATCH /api/v1/bookings/:bookingId", () => {
       status: "PLACED",
       partySize: 4,
       description: null,
+      allergens: [],
       date: nearDate,
       slot: { id: slot1.id, from: "19:00", to: "21:00" },
       hiker: {
@@ -147,6 +150,77 @@ describe("PATCH /api/v1/bookings/:bookingId", () => {
       to: "21:00",
     });
     expect(moveRes.json().tables).toHaveLength(2);
+  });
+
+  it("replaces, keeps, and clears allergens on every table of the booking", async () => {
+    const [t2, t4] = await testDb
+      .insert(tablesTable)
+      .values([
+        { code: "T2", seats: 2 },
+        { code: "T4", seats: 4 },
+      ])
+      .returning();
+    const [slot] = await testDb
+      .insert(timeSlotTable)
+      .values([{ date: formatHutDate(4), from: "19:00", to: "21:00" }])
+      .returning();
+    await testDb.insert(tableAvailabilityTable).values([
+      { slotId: slot.id, tableId: t2.id },
+      { slotId: slot.id, tableId: t4.id },
+    ]);
+    const [a1, a2] = await testDb
+      .insert(allergensTable)
+      .values([{ name: "Test allergen A" }, { name: "Test allergen B" }])
+      .returning();
+    const [booking] = await testDb
+      .insert(reservationsTable)
+      .values({
+        userId: hiker.id,
+        slotId: slot.id,
+        tableId: t2.id,
+        partySize: 2,
+        status: "PLACED",
+      })
+      .returning();
+    await testDb
+      .insert(reservationAllergensTable)
+      .values({ reservationId: booking.id, allergenId: a1.id });
+
+    const patch = (payload: object) =>
+      app.inject({
+        method: "PATCH",
+        url: `/api/v1/bookings/${booking.id}`,
+        headers: { cookie: employeeCookie },
+        payload,
+      });
+
+    // Not sent: kept, and copied to the second table
+    const grown = await patch({ partySize: 6 });
+    expect(grown.statusCode).toBe(StatusCodes.OK);
+    expect(grown.json().allergens).toEqual([a1]);
+    expect(await testDb.select().from(reservationAllergensTable)).toHaveLength(
+      2,
+    );
+
+    const replaced = await patch({ allergenIds: [a2.id, a2.id] });
+    expect(replaced.statusCode).toBe(StatusCodes.OK);
+    expect(replaced.json().allergens).toEqual([a2]);
+
+    // An unknown ID is rejected and leaves the booking unchanged
+    const invalid = await patch({ partySize: 1, allergenIds: [999_999] });
+    expect(invalid.statusCode).toBe(StatusCodes.BAD_REQUEST);
+
+    const list = await app.inject({
+      method: "GET",
+      url: `/api/v1/bookings?from=${slot.date}&to=${slot.date}`,
+      headers: { cookie: employeeCookie },
+    });
+    expect(list.json()).toHaveLength(1);
+    expect(list.json()[0]).toMatchObject({ partySize: 6, allergens: [a2] });
+
+    const cleared = await patch({ allergenIds: [] });
+    expect(cleared.json().allergens).toEqual([]);
+    expect(await testDb.select().from(reservationAllergensTable)).toEqual([]);
   });
 
   it("rejects staff late changes after slot start, non-placed bookings, and insufficient seats", async () => {
