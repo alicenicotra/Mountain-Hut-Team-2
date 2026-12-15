@@ -5,15 +5,17 @@ vi.mock("#src/waiting-list/waiting-list-service", async () => {
   const { AppError } = await import("#src/shared/errors");
   return {
     joinWaitingList: vi.fn(),
+    listMyWaitingList: vi.fn(),
     withdrawWaitingList: vi.fn(),
     WaitingListError: class extends AppError<400 | 403 | 404 | 409> {},
   };
 });
 
 import { waitingListRoutes } from "#src/waiting-list/waiting-list-routes";
-import { joinWaitingList, withdrawWaitingList, WaitingListError } from "#src/waiting-list/waiting-list-service";
+import { joinWaitingList, listMyWaitingList, withdrawWaitingList, WaitingListError } from "#src/waiting-list/waiting-list-service";
 
 const join = vi.mocked(joinWaitingList);
+const list = vi.mocked(listMyWaitingList);
 const withdraw = vi.mocked(withdrawWaitingList);
 let app: ReturnType<typeof Fastify>;
 
@@ -35,6 +37,49 @@ const hiker = { "x-test-role": "HIKER" };
 const body = { slotId: 5, partySize: 3 };
 
 describe("waiting-list HTTP contract", () => {
+  it.each([undefined, "EMPLOYEE"])("rejects listing without hiker role (%s)", async (role) => {
+    const response = await app.inject({
+      method: "GET", url: `${url}/mine`,
+      headers: role ? { "x-test-role": role } : {},
+    });
+    expect(response.statusCode).toBe(role ? 403 : 401);
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it("lists requests using the authenticated hiker ID", async () => {
+    const entry = {
+      id: 1, slotId: 5, partySize: 3, description: null,
+      date: "2099-01-02", from: "12:00", to: "13:00",
+      allergens: [], status: "OFFERED" as const,
+      offerExpiresAt: "2099-01-02T10:00:00.000Z",
+      createdAt: "2099-01-01T12:00:00.000Z",
+    };
+    list.mockResolvedValue([entry]);
+    const response = await app.inject({
+      method: "GET", url: `${url}/mine`, headers: hiker,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual([entry]);
+    expect(list).toHaveBeenCalledWith(7);
+  });
+
+  it("returns an empty list when no requests exist", async () => {
+    list.mockResolvedValue([]);
+    const response = await app.inject({
+      method: "GET", url: `${url}/mine`, headers: hiker,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual([]);
+  });
+
+  it("handles listing failures", async () => {
+    list.mockRejectedValue(new Error("DB error"));
+    const response = await app.inject({
+      method: "GET", url: `${url}/mine`, headers: hiker,
+    });
+    expect(response.statusCode).toBe(500);
+  });
+
   it.each([undefined, "EMPLOYEE"])("rejects join without hiker role (%s)", async (role) => {
     const response = await app.inject({ method: "POST", url, payload: body, headers: role ? { "x-test-role": role } : {} });
     expect(response.statusCode).toBe(role ? 403 : 401);
@@ -49,8 +94,10 @@ describe("waiting-list HTTP contract", () => {
 
   it("joins using authenticated identity and forwards requirements", async () => {
     const entry: Awaited<ReturnType<typeof joinWaitingList>> = {
-      id: 1, userId: 7, slotId: 5, partySize: 3, description: "Vegan", allergenIds: [2],
-      createdAt: "2026-12-14T12:00:00.000Z", status: "WAITING", offerExpiresAt: null, allocation: [],
+      id: 1, slotId: 5, partySize: 3, description: "Vegan",
+      date: "2099-01-02", from: "12:00", to: "13:00",
+      allergens: [{ id: 2, name: "Milk" }],
+      createdAt: "2026-12-14T12:00:00.000Z", status: "WAITING", offerExpiresAt: null,
     };
     join.mockResolvedValue(entry);
     const response = await app.inject({ method: "POST", url, headers: hiker, payload: { ...body, requirements: "Vegan", allergenIds: [2] } });

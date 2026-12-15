@@ -7,7 +7,7 @@ import { createIsolatedTestDatabase, resetTestDatabase } from "../../test-databa
 const testDb = vi.hoisted(() => ({ instance: null as ReturnType<typeof createIsolatedTestDatabase> | null }));
 vi.mock("#src/db/database", () => ({ get db() { return testDb.instance!.db; } }));
 import { processWaitingListSlot, processWaitingLists } from "#src/waiting-list/offer-engine";
-import { joinWaitingList, withdrawWaitingList } from "#src/waiting-list/waiting-list-service";
+import { joinWaitingList, listMyWaitingList, withdrawWaitingList } from "#src/waiting-list/waiting-list-service";
 import { createBooking } from "#src/booking/services/booking";
 import { cancelBooking } from "#src/booking/services/cancel-booking";
 import { changeBooking } from "#src/booking/services/change-booking";
@@ -37,7 +37,89 @@ async function fixture() {
   return { db, users, slot, table, queue, entries };
 }
 
+import { loadActiveOfferHolds } from "#src/waiting-list/waiting-list-capacity";
+
 describe("waiting-list offer engine and capacity", () => {
+  it("returns no active holds when no slots are requested", async () => {
+    expect(await loadActiveOfferHolds(setup(), [], now)).toEqual([]);
+  });
+
+  it("provides appropriate messages for hikers and staff with pending offers", async () => {
+    const f = await fixture();
+    await f.queue(0, 4);
+    await processWaitingListSlot(f.slot.id);
+
+    const input = {
+      userId: f.users[0].id,
+      slotId: f.slot.id,
+      partySize: 1,
+    };
+
+    await expect(createBooking(input)).rejects.toThrow(
+      "You already have a waiting list offer for this time slot. Accept it in My bookings"
+    );
+
+    await expect(createBooking({
+      ...input, allowStaffLateBooking: true,
+    })).rejects.toThrow(
+      "This hiker already has a pending waiting list offer for this time slot"
+    );
+  });
+
+  it("lists only the authenticated hiker's active requests", async () => {
+    const f = await fixture();
+    const first = await f.queue(0, 4);
+    const second = await f.queue(1, 2);
+
+    await processWaitingListSlot(f.slot.id, now);
+
+    expect(await listMyWaitingList(f.users[0].id, now)).toMatchObject([
+      { id: first.id, status: "OFFERED", date, from: "12:00", to: "13:00" },
+    ]);
+    expect(await listMyWaitingList(f.users[1].id, now)).toMatchObject([
+      { id: second.id, status: "WAITING", offerExpiresAt: null },
+    ]);
+    expect(await listMyWaitingList(f.users[2].id, now)).toEqual([]);
+
+    const expiry = new Date("2099-01-01T14:00:00Z");
+    expect(await listMyWaitingList(f.users[0].id, expiry)).toEqual([]);
+
+    const start = new Date("2099-01-02T11:00:00Z");
+    expect(await listMyWaitingList(f.users[1].id, start)).toEqual([]);
+  });
+
+  it("allows joining exactly two hours before the slot but not later", async () => {
+    const f = await fixture();
+    await createBooking({
+      userId: f.users[0].id, slotId: f.slot.id, partySize: 4,
+    });
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2099-01-02T09:00:00Z"));
+      await expect(joinWaitingList({
+        userId: f.users[1].id, slotId: f.slot.id, partySize: 2,
+      })).resolves.toMatchObject({ status: "WAITING" });
+
+      vi.setSystemTime(new Date("2099-01-02T09:00:00.001Z"));
+      await expect(joinWaitingList({
+        userId: f.users[2].id, slotId: f.slot.id, partySize: 2,
+      })).rejects.toMatchObject({ statusCode: 409 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("allows joining when free seats cannot fit the entire party", async () => {
+    const f = await fixture();
+    await createBooking({
+      userId: f.users[0].id, slotId: f.slot.id, partySize: 2,
+    });
+    await expect(joinWaitingList({
+      userId: f.users[1].id, slotId: f.slot.id, partySize: 3,
+    })).resolves.toMatchObject({ status: "WAITING" });
+  });
+
   it("rejects invalid party size, missing users, non-hikers and missing slots", async () => {
     const f = await fixture();
     const input = { userId: f.users[0].id, slotId: f.slot.id, partySize: 1 };
@@ -67,7 +149,15 @@ describe("waiting-list offer engine and capacity", () => {
     await expect(joinWaitingList({ ...input, allergenIds: [9999] })).rejects.toMatchObject({ statusCode: 400 });
     const [allergen] = await f.db.insert(allergensTable).values({ name: "Milk" }).returning();
     const entry = await joinWaitingList({ ...input, description: "  No milk  ", allergenIds: [allergen.id, allergen.id] });
-    expect(entry).toMatchObject({ description: "No milk", allergenIds: [allergen.id] });
+    expect(entry).toMatchObject({
+      description: "No milk",
+      allergens: [{ id: allergen.id, name: "Milk" }],
+      date, from: "12:00", to: "13:00",
+    });
+    expect(entry).not.toHaveProperty("userId");
+    expect(entry).not.toHaveProperty("allocation");
+    expect(entry).not.toHaveProperty("allergenIds");
+    expect(await listMyWaitingList(f.users[1].id)).toEqual([entry]);
   });
 
   it("also protects holds from staff bookings and prevents duplicate direct bookings", async () => {
