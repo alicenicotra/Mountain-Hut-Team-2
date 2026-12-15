@@ -36,6 +36,20 @@ const ENTRY = {
   createdAt: '2026-12-14T10:00:00.000Z',
 }
 
+// the answer to a join (backend PR #138): the stored request, with no date or times
+const JOINED = {
+  id: 7,
+  userId: 1,
+  slotId: 15,
+  partySize: 4,
+  description: null,
+  allergenIds: [],
+  status: 'WAITING',
+  offerExpiresAt: null,
+  allocation: [],
+  createdAt: '2026-12-14T10:00:00.000Z',
+}
+
 // MH-269 (story MH-16): the client side of the waiting list API
 describe('waiting list API', () => {
   afterEach(() => {
@@ -43,9 +57,9 @@ describe('waiting list API', () => {
   })
 
   it('joins with POST /waiting-list, sending only what was filled in', async () => {
-    const fetchMock = stubFetch(201, ENTRY)
+    const fetchMock = stubFetch(201, JOINED)
 
-    await expect(joinWaitingList(15, 4)).resolves.toEqual(ENTRY)
+    await expect(joinWaitingList(15, 4)).resolves.toEqual(JOINED)
 
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe('/api/v1/waiting-list')
@@ -54,7 +68,7 @@ describe('waiting list API', () => {
   })
 
   it('sends the requirements like a booking, trimmed', async () => {
-    const fetchMock = stubFetch(201, ENTRY)
+    const fetchMock = stubFetch(201, JOINED)
 
     await joinWaitingList(15, 4, { description: '  high chair  ', allergenIds: [1, 3] })
 
@@ -67,7 +81,7 @@ describe('waiting list API', () => {
   })
 
   it('leaves out empty requirements', async () => {
-    const fetchMock = stubFetch(201, ENTRY)
+    const fetchMock = stubFetch(201, JOINED)
 
     await joinWaitingList(15, 4, { description: '   ', allergenIds: [] })
 

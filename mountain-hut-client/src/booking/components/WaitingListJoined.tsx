@@ -4,19 +4,27 @@ import Icon from "../../shared/components/Icon.tsx";
 import { largePrimaryButton } from "../../shared/styles.ts";
 import { formatDay } from "../../shared/utils/date.ts";
 import { people } from "../../shared/utils/formatting.ts";
-import type { WaitingListEntry } from "../types/waiting-list.ts";
 
 // same as "Make another booking" on the booking confirmation
 const wideSecondaryButton =
   "w-full inline-flex items-center justify-center gap-2 px-7 py-3 text-base font-semibold text-stone-700 bg-white hover:bg-stone-50 border border-stone-300 rounded-xl transition-colors cursor-pointer";
 
+// What the hiker asked for: the server answer has no date or times
+export interface JoinedRequest {
+  date: string; // "YYYY-MM-DD"
+  from: string; // "HH:MM"
+  to: string; // "HH:MM"
+  partySize: number;
+  description: string | null;
+}
+
 interface WaitingListJoinedProps {
-  entry: WaitingListEntry;
+  request: JoinedRequest;
   onNewSearch: () => void;
 }
 
 // Shown after joining the waiting list of a full slot (MH-269)
-export default function WaitingListJoined({ entry, onNewSearch }: WaitingListJoinedProps) {
+export default function WaitingListJoined({ request, onNewSearch }: WaitingListJoinedProps) {
   return (
     <AuthShell
       width="xl"
@@ -37,7 +45,7 @@ export default function WaitingListJoined({ entry, onNewSearch }: WaitingListJoi
               <Icon name="calendar" className="w-5 h-5" />
               Date
             </dt>
-            <dd className="font-medium text-stone-900 text-right">{formatDay(entry.date)}</dd>
+            <dd className="font-medium text-stone-900 text-right">{formatDay(request.date)}</dd>
           </div>
           <div className="flex justify-between px-4 py-2.5">
             <dt className="flex items-center gap-2 text-stone-500">
@@ -45,7 +53,7 @@ export default function WaitingListJoined({ entry, onNewSearch }: WaitingListJoi
               Time
             </dt>
             <dd className="font-medium text-stone-900">
-              {entry.from}–{entry.to}
+              {request.from}–{request.to}
             </dd>
           </div>
           <div className="flex justify-between px-4 py-2.5">
@@ -53,15 +61,15 @@ export default function WaitingListJoined({ entry, onNewSearch }: WaitingListJoi
               <Icon name="users" className="w-5 h-5" />
               Party
             </dt>
-            <dd className="font-medium text-stone-900">{people(entry.partySize)}</dd>
+            <dd className="font-medium text-stone-900">{people(request.partySize)}</dd>
           </div>
-          {entry.description && (
+          {request.description && (
             <div className="flex justify-between gap-4 px-4 py-2.5">
               <dt className="flex items-center gap-2 text-stone-500">
                 <Icon name="info" className="w-5 h-5" />
                 Notes
               </dt>
-              <dd className="font-medium text-stone-900 text-right">{entry.description}</dd>
+              <dd className="font-medium text-stone-900 text-right">{request.description}</dd>
             </div>
           )}
         </dl>

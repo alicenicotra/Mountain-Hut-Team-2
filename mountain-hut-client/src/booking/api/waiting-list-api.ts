@@ -1,6 +1,11 @@
 import { apiFetch } from "../../shared/api/client.ts";
 import type { BookingResult } from "../types/booking.ts";
-import type { JoinWaitingListRequest, WaitingListEntry, WaitingListUpdate } from "../types/waiting-list.ts";
+import type {
+  JoinWaitingListRequest,
+  JoinWaitingListResult,
+  WaitingListEntry,
+  WaitingListUpdate,
+} from "../types/waiting-list.ts";
 import type { BookingExtras } from "./bookings-api.ts";
 
 // Requests without a body must not say "application/json": the backend refuses an empty JSON body
@@ -19,7 +24,7 @@ export function joinWaitingList(slotId: number, partySize: number, extras: Booki
     body.description = description;
   }
 
-  return apiFetch<WaitingListEntry>("/waiting-list", {
+  return apiFetch<JoinWaitingListResult>("/waiting-list", {
     method: "POST",
     body: JSON.stringify(body),
   });

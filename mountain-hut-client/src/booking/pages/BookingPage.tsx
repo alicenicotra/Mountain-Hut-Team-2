@@ -11,9 +11,8 @@ import Icon, { type IconName } from "../../shared/components/Icon.tsx";
 import RequirementsFields from "../components/RequirementsFields.tsx";
 import FullSlotsPicker from "../components/FullSlotsPicker.tsx";
 import WaitingListSummary from "../components/WaitingListSummary.tsx";
-import WaitingListJoined from "../components/WaitingListJoined.tsx";
+import WaitingListJoined, { type JoinedRequest } from "../components/WaitingListJoined.tsx";
 import { joinWaitingList } from "../api/waiting-list-api.ts";
-import type { WaitingListEntry } from "../types/waiting-list.ts";
 import {
   clearBookingDraft,
   loadBookingDraft,
@@ -161,7 +160,7 @@ export default function BookingPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<BookingResult | null>(null);
-  const [joined, setJoined] = useState<WaitingListEntry | null>(null); // MH-269
+  const [joined, setJoined] = useState<JoinedRequest | null>(null); // MH-269
 
   // The link from the meals page is used once: a reload must not undo a later choice
   useEffect(() => {
@@ -265,9 +264,16 @@ export default function BookingPage() {
     const extras = { description: hasRequirements ? description : undefined };
     try {
       if (selectedFullSlot) {
-        const entry = await joinWaitingList(Number(slotId), partySize, extras);
+        await joinWaitingList(Number(slotId), partySize, extras);
         clearBookingDraft();
-        setJoined(entry);
+        // the confirmation shows what the hiker chose: the server answer has no date or times
+        setJoined({
+          date,
+          from: selectedFullSlot.from,
+          to: selectedFullSlot.to,
+          partySize,
+          description: extras.description?.trim() || null,
+        });
         return;
       }
       const res = await createBooking(Number(slotId), partySize, extras);
@@ -281,7 +287,7 @@ export default function BookingPage() {
   }
 
   if (joined) {
-    return <WaitingListJoined entry={joined} onNewSearch={startNewBooking} />;
+    return <WaitingListJoined request={joined} onNewSearch={startNewBooking} />;
   }
 
   // ---- Confirmation view ----

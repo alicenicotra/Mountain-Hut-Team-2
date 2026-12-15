@@ -23,6 +23,14 @@ export interface WaitingListEntry {
 }
 
 // --- POST /api/v1/waiting-list ---
+// The answer is the stored request (backend PR #138): it has no date or times, only the slot id
+export interface JoinWaitingListResult {
+  id: number;
+  slotId: number;
+  partySize: number;
+  status: WaitingListStatus;
+}
+
 export interface JoinWaitingListRequest {
   slotId: number;
   partySize: number;

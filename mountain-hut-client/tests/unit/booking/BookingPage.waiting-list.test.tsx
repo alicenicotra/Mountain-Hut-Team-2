@@ -10,7 +10,7 @@ import { PENDING_BOOKING_KEY } from "../../../src/booking/storage/booking-draft.
 import type { SlotAvailability } from "../../../src/booking/types/availability.ts";
 import { useAuth } from "../../../src/auth/hooks/useAuth.ts";
 import { ApiError } from "../../../src/shared/api/client.ts";
-import { shiftDate, todayString } from "../../../src/shared/utils/date.ts";
+import { formatDay, shiftDate, todayString } from "../../../src/shared/utils/date.ts";
 
 vi.mock("../../../src/booking/api/availability-api.ts", () => ({ getAvailability: vi.fn() }));
 vi.mock("../../../src/booking/api/bookings-api.ts", () => ({ createBooking: vi.fn() }));
@@ -54,9 +54,10 @@ function renderAt(date: string, slot?: number) {
   );
 }
 
+// what the backend (PR #138) answers: the stored request, with no date or times
 const ENTRY = {
-  id: 7, slotId: 12, date: DAY, from: "19:00", to: "21:00", partySize: 2, description: "Vegetarian",
-  status: "WAITING" as const, offerExpiresAt: null, createdAt: "2026-12-14T10:00:00.000Z",
+  id: 7, userId: 1, slotId: 12, partySize: 2, description: "Vegetarian", allergenIds: [],
+  status: "WAITING" as const, offerExpiresAt: null, allocation: [], createdAt: "2026-12-14T10:00:00.000Z",
 };
 
 // MH-269 (story MH-16): a full slot can be chosen to join its waiting list
@@ -119,6 +120,10 @@ describe("BookingPage waiting list", () => {
     expect(joinWaitingList).toHaveBeenCalledWith(12, 2, { description: "Vegetarian" });
     expect(createBooking).not.toHaveBeenCalled();
     expect(await screen.findByRole("heading", { name: "You're on the waiting list" })).toBeInTheDocument();
+    // date and times come from the hiker's choice, since the answer has none
+    expect(screen.getByText(formatDay(DAY))).toBeInTheDocument();
+    expect(screen.getByText("19:00–21:00")).toBeInTheDocument();
+    expect(screen.getByText("2 people")).toBeInTheDocument();
     expect(screen.getByText("Vegetarian")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "My bookings" })).toHaveAttribute("href", "/my-bookings");
     expect(localStorage.getItem(PENDING_BOOKING_KEY)).toBeNull();
