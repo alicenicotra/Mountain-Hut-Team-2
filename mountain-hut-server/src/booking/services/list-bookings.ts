@@ -1,6 +1,7 @@
 import { appendToGroup } from "#src/shared/collections";
 import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
 
+import type { BookingListItem } from "../schemas/list-booking-schemas.ts";
 import { db } from "#src/db/database";
 import {
   allergensTable,
@@ -9,33 +10,7 @@ import {
   tablesTable,
   timeSlotTable,
   usersTable,
-  type ReservationStatusType,
 } from "#src/db/schema";
-
-export interface BookingListItem {
-  bookingId: number;
-  status: ReservationStatusType;
-  partySize: number;
-  description: string | null;
-  date: string;
-  slot: {
-    id: number;
-    from: string;
-    to: string;
-  };
-  hiker: {
-    id: number;
-    name: string;
-    surname: string | null;
-    phoneNumber: string | null;
-    email: string | null;
-  };
-  tables: Array<{
-    id: number;
-    code: string;
-    seats: number;
-  }>;
-}
 
 /** One logical booking may span several reservation rows (one per table). */
 export async function listBookingsForUser(userId: number) {

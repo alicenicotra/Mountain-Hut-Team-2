@@ -15,7 +15,7 @@ import { calculateFreeTables } from "../rules/free-tables.ts";
 import { BookingError } from "./booking.ts";
 import { hutSlotStartMs } from "../rules/booking-rules.ts";
 import { isBookingChangeAllowed } from "../rules/change-rules.ts";
-import type { BookingListItem } from "./list-bookings.ts";
+import type { BookingListItem } from "../schemas/list-booking-schemas.ts";
 
 export interface ChangeBookingInput {
   bookingId: number;

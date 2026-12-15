@@ -1,21 +1,14 @@
 import type { FastifyPluginAsync } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
-import z from "zod";
+import { StatusCodes } from "http-status-codes";
+import { z } from "zod";
 
 import { requireStaff } from "#src/shared/hooks/require-role";
-import { dateField } from "#src/shared/fields";
 import { listBookingsInRange } from "../services/list-bookings.ts";
-import { StatusCodes } from "http-status-codes";
-
-const listRangeQuerySchema = z
-  .object({
-    from: dateField,
-    to: dateField,
-  })
-  .refine((value) => value.from <= value.to, {
-    message: "`from` must be on or before `to`",
-    path: ["from"],
-  });
+import {
+  bookingListItemSchema,
+  listRangeQuerySchema,
+} from "../schemas/list-booking-schemas.ts";
 
 export const listBookingRoutes: FastifyPluginAsync = async (server) => {
   const typed = server.withTypeProvider<ZodTypeProvider>();
@@ -30,6 +23,9 @@ export const listBookingRoutes: FastifyPluginAsync = async (server) => {
         description:
           "Roles: `EMPLOYEE`, `WARDEN`. Returns all bookings (including `CANCELED`) between `from` and `to` inclusive, sorted by date and slot start time.",
         querystring: listRangeQuerySchema,
+        response: {
+          [StatusCodes.OK]: z.array(bookingListItemSchema),
+        },
       },
     },
     async (request, reply) => {
