@@ -31,6 +31,30 @@ describe('describeNotification (MH-245)', () => {
     expect(describeNotification(n)).toBe('Your reservation on Fri 18 Dec, 13:00–15:00 was changed: table T1 → T3.')
   })
 
+  it('uses the old day and slot when the reservation moved to another day', () => {
+    const n = notification({
+      changes: [
+        { field: 'date', before: '2026-12-17', after: '2026-12-18' },
+        { field: 'timeSlot', before: '12:00–14:00', after: '13:00–15:00' },
+      ],
+    })
+    expect(describeNotification(n)).toBe(
+      'Your reservation on Thu 17 Dec, 12:00–14:00 was moved to Fri 18 Dec, 13:00–15:00.',
+    )
+  })
+
+  it('mentions changed notes without their text, and lists allergens', () => {
+    const n = notification({
+      changes: [
+        { field: 'description', before: null, after: 'A very long note' },
+        { field: 'allergens', before: 'Milk', after: null },
+      ],
+    })
+    expect(describeNotification(n)).toBe(
+      'Your reservation on Fri 18 Dec, 13:00–15:00 was changed: notes updated, allergens Milk → —.',
+    )
+  })
+
   it('describes a cancellation', () => {
     const n = notification({ type: 'CANCELLED', changes: [] })
     expect(describeNotification(n)).toBe('Your reservation on Fri 18 Dec, 13:00–15:00 was cancelled by the hut staff.')

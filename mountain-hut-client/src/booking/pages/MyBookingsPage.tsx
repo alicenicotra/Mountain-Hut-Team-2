@@ -9,7 +9,7 @@ import ChangeBookingPanel from "../components/ChangeBookingPanel.tsx";
 import { CHANGE_WINDOW_MS, changeBlockReason, isPast, slotStartMs } from "../rules/booking-rules.ts";
 import type { MyBooking, ReservationNotification } from "../types/booking.ts";
 import { useNotifications } from "../notifications/useNotifications.ts";
-import { fieldLabel } from "../notifications/describe-notification.ts";
+import { changeValue, fieldLabel } from "../notifications/describe-notification.ts";
 import type { Table } from "../../slots/types/slot.ts";
 import Notice from "../../shared/components/Notice.tsx";
 import { formatDay, parseDate } from "../../shared/utils/date.ts";
@@ -57,7 +57,7 @@ function notificationsFor(b: MyBooking, byReservation: Map<number, ReservationNo
 // which booking lines to highlight for a set of changes
 function changedFields(list: ReservationNotification[]) {
   const labels = new Set(list.flatMap((n) => n.changes.map((c) => fieldLabel(c.field))));
-  return { slot: labels.has("Time slot"), party: labels.has("Party size"), table: labels.has("Table") };
+  return { slot: labels.has("Time slot") || labels.has("Date"), party: labels.has("Party size"), table: labels.has("Table") };
 }
 
 const highlightLine = "rounded-md bg-amber-50 ring-1 ring-amber-200 px-1.5 -mx-1.5";
@@ -86,7 +86,11 @@ export default function MyBookingsPage() {
   );
   // add newly visible changes while rendering (React's "adjust state when props change" pattern)
   const newlySeen = visibleUnread.filter((n) => !seenChanges.some((s) => s.id === n.id));
-  if (newlySeen.length > 0) setSeenChanges([...seenChanges, ...newlySeen]);
+  if (newlySeen.length > 0) {
+    setSeenChanges([...seenChanges, ...newlySeen]);
+    // the list may be older than the change: load it again, so it shows the new values
+    setReloadKey((k) => k + 1);
+  }
 
   useEffect(() => {
     for (const n of visibleUnread) void markRead(n.id);
@@ -221,10 +225,10 @@ export default function MyBookingsPage() {
                         {n.changes.map((c) => (
                           <li key={c.field}>
                             <span className="font-medium">{fieldLabel(c.field)}:</span>{" "}
-                            <del className="text-stone-500">{c.before ?? "—"}</del>
+                            <del className="text-stone-500">{changeValue(c.field, c.before)}</del>
                             <span aria-hidden="true"> → </span>
                             <span className="sr-only"> changed to </span>
-                            <ins className="font-semibold text-stone-900 no-underline">{c.after ?? "—"}</ins>
+                            <ins className="font-semibold text-stone-900 no-underline">{changeValue(c.field, c.after)}</ins>
                           </li>
                         ))}
                       </ul>

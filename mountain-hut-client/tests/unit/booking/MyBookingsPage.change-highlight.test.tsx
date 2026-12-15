@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import MyBookingsPage from '../../../src/booking/pages/MyBookingsPage.tsx'
@@ -42,9 +42,14 @@ function booking(overrides: Partial<MyBooking> = {}): MyBooking {
   }
 }
 
-// stands in for the navbar badge
+// stands in for the navbar badge; a click stands in for the next poll
 function UnreadCount() {
-  return <p data-testid="unread">{useNotifications().unreadCount}</p>
+  const { unreadCount, refresh } = useNotifications()
+  return (
+    <button data-testid="unread" onClick={() => void refresh()}>
+      {unreadCount}
+    </button>
+  )
 }
 
 function renderPage() {
@@ -100,6 +105,25 @@ describe('MyBookingsPage — reservation changes (MH-245)', () => {
     expect(markReservationNotificationRead).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.getByTestId('unread')).toHaveTextContent('0'))
     expect(screen.getByText('Changed')).toBeInTheDocument()
+  })
+
+  it('loads the bookings again when a change arrives while the page is open', async () => {
+    vi.mocked(getMyBookings).mockResolvedValue([booking({ partySize: 2 })])
+    vi.mocked(listReservationNotifications).mockResolvedValue([])
+    renderPage()
+    await screen.findByText(/13:00–15:00 · 2 people/)
+    expect(getMyBookings).toHaveBeenCalledTimes(1)
+
+    // the staff change the party size; the next poll brings the notification
+    vi.mocked(getMyBookings).mockResolvedValue([booking({ partySize: 4 })])
+    vi.mocked(listReservationNotifications).mockResolvedValue([
+      notification({ changes: [{ field: 'partySize', before: '2', after: '4' }] }),
+    ])
+    await act(async () => screen.getByTestId('unread').click())
+
+    expect(await screen.findByText(/13:00–15:00 · 4 people/)).toBeInTheDocument()
+    expect(screen.getByText('Changed')).toBeInTheDocument()
+    expect(getMyBookings).toHaveBeenCalledTimes(2)
   })
 
   it('labels a booking cancelled by staff', async () => {
