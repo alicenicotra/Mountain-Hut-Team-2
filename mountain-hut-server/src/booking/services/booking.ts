@@ -77,8 +77,16 @@ export async function createBooking(input: CreateBookingInput) {
 
       const now = new Date();
       await reconcileWaitingListSlot(tx, slotId, now);
-      if (await findWaitingListRequest(tx, userId, slotId)) {
-        throw new BookingError(409, "You already have a waiting list request for this time slot");
+      const waitingRequest = await findWaitingListRequest(tx, userId, slotId);
+      if (waitingRequest) {
+        const message = waitingRequest.status === "OFFERED"
+          ? (allowStaffLateBooking
+            ? "This hiker already has a pending waiting list offer for this time slot"
+            : "You already have a waiting list offer for this time slot. Accept it in My bookings")
+          : (allowStaffLateBooking
+            ? "This hiker already has a waiting list request for this time slot"
+            : "You already have a waiting list request for this time slot");
+        throw new BookingError(409, message);
       }
       const freeTables = await loadWaitingListFreeTables(tx, slotId, now);
 

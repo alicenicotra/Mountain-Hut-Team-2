@@ -26,7 +26,7 @@ export async function loadWaitingListFreeTables(tx: DbExecutor, slotId: number, 
 }
 
 export async function findWaitingListRequest(tx: DbExecutor, userId: number, slotId: number) {
-  const [entry] = await tx.select({ id: waitingListTable.id }).from(waitingListTable)
+  const [entry] = await tx.select({ id: waitingListTable.id, status: waitingListTable.status }).from(waitingListTable)
     .where(and(eq(waitingListTable.userId, userId), eq(waitingListTable.slotId, slotId))).limit(1);
   return entry;
 }

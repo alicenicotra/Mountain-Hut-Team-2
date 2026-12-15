@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireHiker } from "#src/shared/hooks/require-role";
 import { positiveIdField, bookingPartySizeField } from "#src/shared/fields";
 import { sendRouteError, sendValidationError } from "#src/shared/errors";
-import { joinWaitingList, withdrawWaitingList, WaitingListError } from "./waiting-list-service.ts";
+import { joinWaitingList, listMyWaitingList, withdrawWaitingList, WaitingListError } from "./waiting-list-service.ts";
 
 const joinSchema = z.object({
   slotId: positiveIdField,
@@ -14,6 +14,21 @@ const joinSchema = z.object({
 }).strict();
 
 export async function waitingListRoutes(app: FastifyInstance) {
+  app.get("/waiting-list/mine", {
+    preHandler: requireHiker,
+    schema: {
+      tags: ["Waiting list"],
+      summary: "List my active waiting list requests",
+      operationId: "listMyWaitingList",
+    },
+  }, async (request, reply) => {
+    try {
+      return reply.status(200).send(await listMyWaitingList(request.user!.id));
+    } catch (error) {
+      return sendRouteError(request, reply, error, WaitingListError);
+    }
+  });
+
   app.post("/waiting-list", {
     preHandler: requireHiker,
     schema: { tags: ["Waiting list"], summary: "Join a waiting list", operationId: "joinWaitingList" },
