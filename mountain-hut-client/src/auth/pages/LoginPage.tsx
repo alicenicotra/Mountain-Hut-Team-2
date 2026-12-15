@@ -37,6 +37,7 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [confirmingLogout, setConfirmingLogout] = useState(false)
@@ -126,13 +127,21 @@ export default function LoginPage() {
           required
           label="Password"
           icon="lock"
-          type="password"
+          type={showPassword ? "text" : "password"}
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
 
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            aria-controls="password"
+            onClick={() => setShowPassword((visible) => !visible)}
+            className="text-sm font-medium text-stone-600 hover:text-green-700 underline cursor-pointer"
+          >
+            {showPassword ? 'Hide password' : 'Show password'}
+          </button>
           <Link
             to="/forgot-password"
             className="inline-flex items-center gap-1.5 text-sm font-medium text-stone-600 hover:text-green-700 underline"
