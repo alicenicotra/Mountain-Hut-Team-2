@@ -15,6 +15,7 @@ import {
   bookingEmailDetails,
 } from "#src/booking/services/booking-notification";
 import { emailSender } from "#src/notifications/sender";
+import { notifyReservationChange } from "#src/notifications/reservation-change-notification";
 
 const bookingParamSchema = z.object({
   bookingId: coercedPositiveIdField,
@@ -67,6 +68,7 @@ change any placed booking until the slot starts.`,
         slot,
         allergens,
         hasChanges,
+        changes,
       } = await changeBookingWithDetails({
         ...request.body,
         bookingId,
@@ -74,7 +76,6 @@ change any placed booking until the slot starts.`,
       });
 
       // The database transaction has already committed. SMTP is best effort.
-      // Staff-initiated notifications are handled in a separate story.
       if (request.user?.type === "HIKER" && hasChanges && request.user.email) {
         void sendBookingNotification(
           emailSender,
@@ -89,6 +90,33 @@ change any placed booking until the slot starts.`,
           ),
           "update",
         );
+      }
+
+      // MH-14: tell the hiker what staff changed, in the app and by email.
+      // The change is already saved, so a failure here must not fail the request.
+      if (request.user?.type !== "HIKER" && hasChanges) {
+        try {
+          await notifyReservationChange(
+            { reservationId: bookingId, type: "MODIFIED", changes },
+            {
+              log: request.log,
+              // Do not keep staff waiting for the mail server
+              sendEmail: async (mail) => {
+                void emailSender.send(mail).catch((err) => {
+                  request.log.error(
+                    { err, bookingId },
+                    "Failed to send reservation change email",
+                  );
+                });
+              },
+            },
+          );
+        } catch (err) {
+          request.log.error(
+            { err, bookingId },
+            "Failed to notify the hiker of a reservation change",
+          );
+        }
       }
 
       return reply.status(StatusCodes.OK).send(result);
