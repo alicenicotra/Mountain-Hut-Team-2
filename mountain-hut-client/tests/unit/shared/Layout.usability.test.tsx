@@ -47,6 +47,7 @@ describe('pageTitle', () => {
     ['/my-bookings', 'My bookings · Mountain Hut'],
     ['/employee', 'Dashboard · Mountain Hut'],
     ['/employee/slots', 'Manage slots · Mountain Hut'],
+    ['/employee/reservations', 'Manage reservations · Mountain Hut'],
     ['/employee/hikes/', 'Active hikes · Mountain Hut'],
   ])('names %s', (path, title) => {
     expect(pageTitle(path)).toBe(title)
