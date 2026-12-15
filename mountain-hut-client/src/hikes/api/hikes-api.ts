@@ -1,5 +1,5 @@
 import { apiFetch } from "../../shared/api/client.ts";
-import type { Hike, HikeParty, RegisterHikeRequest, StaffHike } from "../types/hike.ts";
+import type { EmergencyDetails, Hike, HikeParty, RegisterHikeRequest, StaffHike } from "../types/hike.ts";
 
 export function registerHike(data: RegisterHikeRequest): Promise<Hike> {
   return apiFetch<Hike>("/hikes", {
@@ -37,6 +37,11 @@ export function getRegisteredHikes(
   if (filters.status !== undefined) params.set("status", filters.status);
   const query = params.toString();
   return apiFetch<StaffHike[]>(query ? `/hikes?${query}` : "/hikes");
+}
+
+// MH-25: everything rescue services need about one hike (staff only, 404 if unknown)
+export function getHikeEmergencyDetails(hikeId: number): Promise<EmergencyDetails> {
+  return apiFetch<EmergencyDetails>(`/hikes/${hikeId}/emergency-details`);
 }
 
 // MH-191: mark a hike as completed (or cancelled if before departure)
