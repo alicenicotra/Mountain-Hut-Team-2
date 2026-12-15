@@ -51,7 +51,7 @@ describe('bookings API', () => {
   })
 
   // MH-249: the staff list of reservations
-  it('getStaffBookings calls GET /api/v1/bookings/staff with from and to, and returns the list', async () => {
+  it('getStaffBookings calls GET /api/v1/bookings with from and to, and returns the list', async () => {
     const data = [
       {
         bookingId: 12,
@@ -88,7 +88,7 @@ describe('bookings API', () => {
     const bookings = await getStaffBookings('2026-12-10', '2027-01-09')
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/bookings/staff?from=2026-12-10&to=2027-01-09')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/bookings?from=2026-12-10&to=2027-01-09')
     expect(bookings).toEqual(data)
   })
 
@@ -112,7 +112,7 @@ describe('bookings API', () => {
   })
 
   // MH-240: staff change a placed reservation
-  it('updateStaffBooking sends PATCH /api/v1/staff/bookings/:id with only the changes, and returns the booking', async () => {
+  it('updateStaffBooking sends PATCH /api/v1/bookings/:id with only the changes, and returns the booking', async () => {
     const updated = {
       bookingId: 12,
       status: 'PLACED',
@@ -130,7 +130,7 @@ describe('bookings API', () => {
     const booking = await updateStaffBooking(12, { partySize: 4, description: null, allergenIds: [1] })
 
     const [url, options] = fetchMock.mock.calls[0]
-    expect(url).toBe('/api/v1/staff/bookings/12')
+    expect(url).toBe('/api/v1/bookings/12')
     expect(options.method).toBe('PATCH')
     expect(JSON.parse(options.body)).toEqual({ partySize: 4, description: null, allergenIds: [1] })
     expect(booking).toEqual(updated)

@@ -44,17 +44,17 @@ export function createStaffBooking(body: CreateStaffBookingRequest) {
   });
 }
 
-// GET /api/v1/bookings/staff: all reservations between two dates, both included,
+// GET /api/v1/bookings: all reservations between two dates, both included,
 // sorted by date and slot time (staff only)
 export function getStaffBookings(from: string, to: string) {
   const params = new URLSearchParams({ from, to });
-  return apiFetch<StaffBooking[]>(`/bookings/staff?${params}`);
+  return apiFetch<StaffBooking[]>(`/bookings?${params}`);
 }
 
-// PATCH /api/v1/staff/bookings/:id: staff change the party size, notes or
+// PATCH /api/v1/bookings/:id: staff change the party size, notes or
 // allergens of a placed booking (MH-240); returns the updated booking
 export function updateStaffBooking(bookingId: number, changes: UpdateStaffBookingRequest) {
-  return apiFetch<StaffBooking>(`/staff/bookings/${bookingId}`, {
+  return apiFetch<StaffBooking>(`/bookings/${bookingId}`, {
     method: "PATCH",
     body: JSON.stringify(changes),
   });

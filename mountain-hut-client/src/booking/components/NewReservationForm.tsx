@@ -25,6 +25,7 @@ import {
   type QuickDetails,
 } from "../types/hiker.ts";
 import HikerStep from "./HikerStep.tsx";
+import RequirementsFields from "./RequirementsFields.tsx";
 import { MAX_PARTY_SIZE } from "../types/booking.ts";
 import { people } from "../../shared/utils/formatting.ts";
 import Notice from "../../shared/components/Notice.tsx";
@@ -75,6 +76,8 @@ export default function NewReservationForm({ onCreated, date: pageDate, heading 
   const [hiker, setHiker] = useState<HikerMatch | null>(null);
   const [account, setAccount] = useState<AccountDetails>(NO_ACCOUNT);
   const [quick, setQuick] = useState<QuickDetails>(NO_QUICK);
+  const [hasRequirements, setHasRequirements] = useState(false);
+  const [description, setDescription] = useState("");
   // The password of the hiker just created with "New account", until the reservation is done
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(
     null,
@@ -146,6 +149,8 @@ export default function NewReservationForm({ onCreated, date: pageDate, heading 
     setHiker(null);
     setAccount(NO_ACCOUNT);
     setQuick(NO_QUICK);
+    setHasRequirements(false);
+    setDescription("");
     setTemporaryPassword(null);
     setMode("existing");
     setReload((r) => r + 1);
@@ -218,11 +223,13 @@ export default function NewReservationForm({ onCreated, date: pageDate, heading 
       return;
     }
 
+    const requirements = hasRequirements ? description.trim() : "";
     try {
       const booking = await createStaffBooking({
         hikerId: target.id,
         slotId: selectedSlot.slotId,
         partySize: party,
+        ...(requirements && { description: requirements }),
       });
       setConfirmed({
         booking,
@@ -273,6 +280,15 @@ export default function NewReservationForm({ onCreated, date: pageDate, heading 
                 onHikerSelect={chooseHiker}
                 onAccountChange={changeAccount}
                 onQuickChange={changeQuick}
+              />
+
+              <RequirementsFields
+                enabled={hasRequirements}
+                onToggle={setHasRequirements}
+                description={description}
+                onDescriptionChange={setDescription}
+                textareaId="new-reservation-requirements"
+                toggleLabel="The hiker has allergies, intolerances or special requests"
               />
 
               <div className="flex flex-wrap items-center gap-4 rounded-xl border border-green-200 bg-linear-to-r from-green-50 to-white p-4 animate-fade-up">

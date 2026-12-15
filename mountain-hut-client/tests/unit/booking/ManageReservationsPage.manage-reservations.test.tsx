@@ -9,7 +9,6 @@ import {
   getStaffBookings,
   updateStaffBooking,
 } from "../../../src/booking/api/bookings-api.ts";
-import { getAllergens } from "../../../src/booking/api/allergens-api.ts";
 import { searchHikers } from "../../../src/booking/api/hikers-api.ts";
 import { ApiError } from "../../../src/shared/api/client.ts";
 import type { StaffBooking } from "../../../src/booking/types/booking.ts";
@@ -20,9 +19,6 @@ vi.mock("../../../src/booking/api/bookings-api.ts", () => ({
   getStaffBookings: vi.fn(),
   createStaffBooking: vi.fn(),
   updateStaffBooking: vi.fn(),
-}));
-vi.mock("../../../src/booking/api/allergens-api.ts", () => ({
-  getAllergens: vi.fn(),
 }));
 vi.mock("../../../src/booking/api/availability-api.ts", () => ({
   getAvailability: vi.fn(),
@@ -104,10 +100,6 @@ describe("ManageReservationsPage (MH-249)", () => {
       ],
     });
     vi.mocked(searchHikers).mockResolvedValue([mario]);
-    vi.mocked(getAllergens).mockResolvedValue([
-      { id: 1, name: "Gluten" },
-      { id: 3, name: "Peanuts" },
-    ]);
   });
 
   afterEach(() => {
@@ -314,9 +306,11 @@ describe("ManageReservationsPage (MH-249)", () => {
     });
   });
 
-  // MH-240: staff change the party size, notes and allergens of a placed reservation
+  // MH-240: staff change the party size, allergies and notes of a placed reservation
   describe("edit", () => {
     const editButton = (id: number) => screen.getByRole("button", { name: `Edit reservation #${id}` });
+    const requirements = /specify allergies, intolerances or notes/i;
+    const hasRequirements = /the hiker has allergies/i;
     const editForm = (id: number) => screen.getByRole("group", { name: `Edit reservation #${id}` });
 
     it("offers Edit only for placed reservations", async () => {
@@ -336,9 +330,8 @@ describe("ManageReservationsPage (MH-249)", () => {
       await user.click(editButton(12));
       const form = editForm(12);
       expect(within(form).getByLabelText("People")).toHaveValue(2);
-      expect(within(form).getByLabelText("Notes")).toHaveValue("Table near the window");
-      expect(await within(form).findByRole("checkbox", { name: "Peanuts" })).toBeChecked();
-      expect(within(form).getByRole("checkbox", { name: "Gluten" })).not.toBeChecked();
+      expect(within(form).getByLabelText(requirements)).toHaveValue("Table near the window");
+      expect(within(form).getByRole("checkbox", { name: hasRequirements })).toBeChecked();
       // the row does not offer Edit twice
       expect(screen.queryByRole("button", { name: "Edit reservation #12" })).not.toBeInTheDocument();
 
@@ -353,8 +346,7 @@ describe("ManageReservationsPage (MH-249)", () => {
       vi.mocked(updateStaffBooking).mockResolvedValue(
         reservation({
           partySize: 4,
-          description: null,
-          allergens: [{ id: 1, name: "Gluten" }],
+          description: "Gluten intolerance",
           tables: [{ id: 4, code: "T4", seats: 4 }],
         }),
       );
@@ -365,18 +357,31 @@ describe("ManageReservationsPage (MH-249)", () => {
       const form = editForm(12);
       await user.clear(within(form).getByLabelText("People"));
       await user.type(within(form).getByLabelText("People"), "4");
-      await user.clear(within(form).getByLabelText("Notes"));
-      await user.click(await within(form).findByRole("checkbox", { name: "Peanuts" }));
-      await user.click(within(form).getByRole("checkbox", { name: "Gluten" }));
+      await user.clear(within(form).getByLabelText(requirements));
+      await user.type(within(form).getByLabelText(requirements), " Gluten intolerance ");
       await user.click(within(form).getByRole("button", { name: "Save changes" }));
 
-      expect(updateStaffBooking).toHaveBeenCalledWith(12, { partySize: 4, description: null, allergenIds: [1] });
+      expect(updateStaffBooking).toHaveBeenCalledWith(12, { partySize: 4, description: "Gluten intolerance" });
       const updated = await row(12);
       expect(await within(updated).findByText("4 people")).toBeInTheDocument();
       expect(within(updated).getByText("T4 · 4 seats")).toBeInTheDocument();
-      expect(within(within(updated).getByRole("list", { name: "Allergens" })).getByText("Gluten")).toBeInTheDocument();
+      expect(within(updated).getByText("Gluten intolerance")).toBeInTheDocument();
       expect(screen.queryByRole("group", { name: "Edit reservation #12" })).not.toBeInTheDocument();
       expect(getStaffBookings).toHaveBeenCalledTimes(1);
+    });
+
+    it("removes the notes when the box is unticked", async () => {
+      vi.mocked(getStaffBookings).mockResolvedValue([reservation()]);
+      vi.mocked(updateStaffBooking).mockResolvedValue(reservation({ description: null }));
+      const user = renderPage();
+      await row(12);
+
+      await user.click(editButton(12));
+      const form = editForm(12);
+      await user.click(within(form).getByRole("checkbox", { name: hasRequirements }));
+      await user.click(within(form).getByRole("button", { name: "Save changes" }));
+
+      expect(updateStaffBooking).toHaveBeenCalledWith(12, { description: null });
     });
 
     it("says so when nothing changed, and does not call the backend", async () => {

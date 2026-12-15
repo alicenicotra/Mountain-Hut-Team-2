@@ -109,7 +109,7 @@ export default function ManageReservationsPage() {
         <ShortcutsHint unit="day" />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[2fr_3fr] items-start">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start">
         <section aria-label="Reservations of the day" className={`${card} space-y-4 lg:sticky lg:top-20`}>
           <SectionTitle
             icon="tables"
@@ -152,8 +152,9 @@ export default function ManageReservationsPage() {
           ) : matching.length === 0 ? (
             <p className={emptyLine}>No reservations match your search</p>
           ) : (
-            // Scrolls inside, so a long day does not push the page down
-            <div className="max-h-[32rem] overflow-y-auto pr-1">
+            // Scrolls inside, so a long day does not push the page down.
+            // Taller while editing, so the whole edit card fits
+            <div className={`${editingId === null ? "max-h-[32rem]" : "max-h-[44rem]"} overflow-y-auto pr-1`}>
               <StaffReservationList
                 bookings={matching}
                 editingId={editingId}

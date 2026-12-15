@@ -44,6 +44,7 @@ export interface CreateStaffBookingRequest {
   hikerId: number;
   slotId: number;
   partySize: number;
+  description?: string; // allergies, intolerances and notes, max 1000 chars
 }
 
 // --- GET /api/v1/bookings/mine (MH-36) ---
@@ -62,7 +63,7 @@ export interface MyBooking {
   reservations: Reservation[];
 }
 
-// --- GET /api/v1/bookings/staff?from=&to=  ---
+// --- GET /api/v1/bookings?from=&to=  ---
 
 export interface StaffBooking {
   bookingId: number;
@@ -83,7 +84,7 @@ export interface StaffBooking {
   tables: { id: number; code: string; seats: number }[]; // [] when canceled
 }
 
-// --- PATCH /api/v1/staff/bookings/:id (MH-240) ---
+// --- PATCH /api/v1/bookings/:id (MH-240) ---
 
 // send only what changes, at least one field; null or [] clears them.
 // The answer is the updated booking, like one item of the staff list

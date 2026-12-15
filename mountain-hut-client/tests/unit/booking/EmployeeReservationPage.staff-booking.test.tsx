@@ -116,6 +116,51 @@ describe("EmployeeReservationPage", () => {
     vi.useRealTimers();
   });
 
+  describe("allergies and notes", () => {
+    const toggle = () =>
+      screen.getByRole("checkbox", { name: /the hiker has allergies/i });
+
+    async function typeNotes(user: User) {
+      await user.click(await dinner());
+      await pickMario(user);
+      await user.click(toggle());
+      await user.type(
+        screen.getByLabelText(/specify allergies, intolerances or notes/i),
+        " Peanut allergy ",
+      );
+    }
+
+    it("sends the notes with the reservation", async () => {
+      mockSlots(slot());
+      vi.mocked(createStaffBooking).mockResolvedValue(booking);
+      const user = renderPage();
+      await typeNotes(user);
+      await user.click(reserveButton());
+
+      expect(createStaffBooking).toHaveBeenCalledWith({
+        hikerId: 7,
+        slotId: 1,
+        partySize: 2,
+        description: "Peanut allergy",
+      });
+    });
+
+    it("does not send the notes when the box is unticked again", async () => {
+      mockSlots(slot());
+      vi.mocked(createStaffBooking).mockResolvedValue(booking);
+      const user = renderPage();
+      await typeNotes(user);
+      await user.click(toggle());
+      await user.click(reserveButton());
+
+      expect(createStaffBooking).toHaveBeenCalledWith({
+        hikerId: 7,
+        slotId: 1,
+        partySize: 2,
+      });
+    });
+  });
+
   describe("slots", () => {
     it("asks for the availability of the day and the party size", async () => {
       mockSlots(slot());
