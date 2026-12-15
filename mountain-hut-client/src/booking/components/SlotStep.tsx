@@ -20,6 +20,8 @@ interface SlotStepProps {
   onDateChange: (value: string) => void;
   onPartySizeChange: (value: string) => void;
   onSelectSlot: (slotId: number) => void;
+  // false when the page around the flow already has the day bar
+  showDayBar?: boolean;
 }
 
 export default function SlotStep({
@@ -32,6 +34,7 @@ export default function SlotStep({
   onDateChange,
   onPartySizeChange,
   onSelectSlot,
+  showDayBar = true,
 }: SlotStepProps) {
   const slots = current?.slots ?? [];
   const started = (slot: SlotAvailability) => slotHasStarted(date, slot.from);
@@ -40,7 +43,7 @@ export default function SlotStep({
 
   return (
     <Step number={1} title="When and how many">
-      <DayBar date={date} onChange={onDateChange} />
+      {showDayBar && <DayBar date={date} onChange={onDateChange} />}
 
       <label className="flex flex-col text-sm font-medium text-stone-700 w-36">
         <span className="flex items-center gap-1.5">

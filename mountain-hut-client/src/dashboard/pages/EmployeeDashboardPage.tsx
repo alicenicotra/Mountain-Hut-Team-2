@@ -17,10 +17,17 @@ import type { CalendarView, DataState, OccupancySlot, OccupancyStatus } from "..
 import { formatMonth, formatWeek, isSameMonth, shiftMonth, visibleRange } from "../utils/calendar.ts";
 import { STATUS_STYLE, occupancyOf, slotsByDate } from "../utils/occupancy.ts";
 
-const SHORTCUTS: { to: string; label: string; hint: string; icon: IconName }[] = [
+// withDay: the link opens the page on the day picked in the calendar (?date=YYYY-MM-DD)
+const SHORTCUTS: { to: string; label: string; hint: string; icon: IconName; withDay?: boolean }[] = [
   { to: "/employee/slots", label: "Manage slots", hint: "Opening times and tables", icon: "calendar" },
   { to: "/employee/menus", label: "Manage menus", hint: "Dishes and allergens", icon: "book" },
-  { to: "/employee/reservations", label: "New reservation", hint: "Book a table for a hiker", icon: "plus" },
+  {
+    to: "/employee/reservations",
+    label: "Manage reservations",
+    hint: "See, search and create reservations",
+    icon: "tables",
+    withDay: true,
+  },
 ];
 
 const LEGEND: OccupancyStatus[] = ["no-slots", "no-bookings", "partly-booked", "full"];
@@ -117,7 +124,7 @@ export default function EmployeeDashboardPage() {
         {SHORTCUTS.map((shortcut, i) => (
           <Link
             key={shortcut.to}
-            to={shortcut.to}
+            to={shortcut.withDay ? `${shortcut.to}?date=${selected}` : shortcut.to}
             style={{ animationDelay: `${i * 60}ms` }}
             className="group flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-4 shadow-sm transition-all hover:border-green-600 hover:shadow-md animate-fade-up"
           >

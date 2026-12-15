@@ -27,7 +27,7 @@ const navItems: { path: string; label: string; end?: boolean; place: NavPlace; s
   { path: "/employee", label: "Dashboard", end: true, place: "bar", show: (role) => role !== null && STAFF.includes(role) },
   { path: "/employee/slots", label: "Manage slots", place: "manage", show: (role) => role !== null && STAFF.includes(role) },
   { path: "/employee/menus", label: "Manage menus", place: "manage", show: (role) => role !== null && STAFF.includes(role) },
-  { path: "/employee/reservations", label: "New reservation", place: "bar", show: (role) => role !== null && STAFF.includes(role) },
+  { path: "/employee/reservations", label: "Manage reservations", place: "manage", show: (role) => role !== null && STAFF.includes(role) },
   { path: "/employee/hikes", label: "Active hikes", place: "bar", show: (role) => role !== null && STAFF.includes(role) },
   { path: "/login", label: "Login", place: "bar", show: (role) => role === null },
   { path: "/register", label: "Register", place: "bar", show: (role) => role === null },

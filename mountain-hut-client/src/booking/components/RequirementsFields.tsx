@@ -8,6 +8,10 @@ interface RequirementsFieldsProps {
   description: string;
   onDescriptionChange: (value: string) => void;
   textareaId?: string;
+  // Staff fill this in for someone else, so they need it in the third person
+  toggleLabel?: string;
+  // Starts at one line and gets taller with the text, where space is short
+  autoGrow?: boolean;
 }
 
 export default function RequirementsFields({
@@ -16,6 +20,8 @@ export default function RequirementsFields({
   description,
   onDescriptionChange,
   textareaId = "description",
+  toggleLabel = "I have allergies, intolerances or special requests",
+  autoGrow = false,
 }: RequirementsFieldsProps) {
   return (
     <div className="space-y-3">
@@ -37,7 +43,7 @@ export default function RequirementsFields({
           onChange={(e) => onToggle(e.target.checked)}
           className="h-5 w-5 accent-green-600"
         />
-        I have allergies, intolerances or special requests
+        {toggleLabel}
       </label>
 
       {enabled && (
@@ -50,12 +56,14 @@ export default function RequirementsFields({
           </label>
           <textarea
             id={textareaId}
-            rows={3}
+            rows={autoGrow ? 1 : 3}
             maxLength={MAX_DESCRIPTION}
             value={description}
             onChange={(e) => onDescriptionChange(e.target.value)}
             placeholder="e.g. peanut allergy, lactose intolerance, vegetarian, high chair"
-            className="w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-base text-stone-900 placeholder:text-stone-400 shadow-xs transition focus:outline-hidden focus:border-green-600 focus:ring-2 focus:ring-green-600/30"
+            className={`w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-base text-stone-900 placeholder:text-stone-400 shadow-xs transition focus:outline-hidden focus:border-green-600 focus:ring-2 focus:ring-green-600/30${
+              autoGrow ? " field-sizing-content resize-none" : ""
+            }`}
           />
           <p className="mt-1 text-right text-sm text-stone-400">
             {description.length}/{MAX_DESCRIPTION}

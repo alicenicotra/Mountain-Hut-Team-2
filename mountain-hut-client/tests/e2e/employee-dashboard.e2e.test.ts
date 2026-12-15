@@ -206,8 +206,9 @@ test.describe('Staff dashboard: occupancy calendar', () => {
     await expect(page).toHaveURL(/\/employee\/menus$/)
 
     await page.goto('/employee')
-    await shortcuts.getByRole('link', { name: /New reservation/ }).click()
-    await expect(page).toHaveURL(/\/employee\/reservations$/)
+    await shortcuts.getByRole('link', { name: /Manage reservations/ }).click()
+    // MH-249: on the day picked in the calendar, today at first
+    await expect(page).toHaveURL(/\/employee\/reservations\?date=\d{4}-\d{2}-\d{2}$/)
   })
 
   test('a day without slots says so and links to Manage slots on that day', async ({ page }) => {
