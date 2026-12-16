@@ -2,6 +2,7 @@ import { apiFetch } from "../../shared/api/client.ts";
 import type {
   BookingResult,
   CancelBookingResult,
+  CancelStaffBookingRequest,
   ChangeBookingRequest,
   ChangeBookingResult,
   CreateBookingRequest,
@@ -71,6 +72,22 @@ export function changeBooking(bookingId: number, changes: ChangeBookingRequest) 
     method: "PATCH",
     body: JSON.stringify(changes),
   });
+}
+
+// DELETE /api/v1/bookings/:id as WARDEN (story MH-15): cancel any placed booking,
+// with an optional reason for the hiker; returns the updated booking
+export function cancelStaffBooking(bookingId: number, reason?: string) {
+  const body: CancelStaffBookingRequest = {};
+  const trimmed = reason?.trim();
+  if (trimmed) {
+    body.reason = trimmed;
+  }
+
+  // without a reason there is no body, and so no JSON content type either
+  return apiFetch<StaffBooking>(
+    `/bookings/${bookingId}`,
+    body.reason ? { method: "DELETE", body: JSON.stringify(body) } : { method: "DELETE", headers: {} },
+  );
 }
 
 // DELETE /api/v1/bookings/:id: cancel a booking

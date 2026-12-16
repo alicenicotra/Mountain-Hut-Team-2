@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
-import { getStaffBookings } from "../api/bookings-api.ts";
+import { cancelStaffBooking, getStaffBookings } from "../api/bookings-api.ts";
+import CancelReservationDialog from "../components/CancelReservationDialog.tsx";
 import NewReservationForm from "../components/NewReservationForm.tsx";
 import StaffReservationList from "../components/StaffReservationList.tsx";
 import { matchesReservation } from "../rules/reservation-search.ts";
@@ -12,6 +13,7 @@ import Icon from "../../shared/components/Icon.tsx";
 import ShortcutsHint from "../../shared/components/ShortcutsHint.tsx";
 import Spinner from "../../shared/components/Spinner.tsx";
 import { useCalendarShortcuts } from "../../shared/hooks/useCalendarShortcuts.ts";
+import { useAuth } from "../../auth/hooks/useAuth.ts";
 import { inputBase, primaryButton, sectionCard as card } from "../../shared/styles.ts";
 import { isDateString, shiftDate, todayString } from "../../shared/utils/date.ts";
 
@@ -30,6 +32,12 @@ interface BookingsResult {
   error: string | null;
 }
 
+// The outcome of the last cancellation, shown above the list
+interface CancelNotice {
+  ok: boolean;
+  text: string;
+}
+
 // MH-249: staff see the reservations of a day, search them, edit them and
 // create new ones on that day with the existing flow
 export default function ManageReservationsPage() {
@@ -43,6 +51,12 @@ export default function ManageReservationsPage() {
   const [reload, setReload] = useState(0);
   const [query, setQuery] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
+  // Story MH-15: only the warden cancels reservations (course issue #60)
+  const { user } = useAuth();
+  const isWarden = user?.type === "WARDEN";
+  const [toCancel, setToCancel] = useState<StaffBooking | null>(null);
+  const [cancelingId, setCancelingId] = useState<number | null>(null);
+  const [cancelNotice, setCancelNotice] = useState<CancelNotice | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -61,6 +75,7 @@ export default function ManageReservationsPage() {
   function changeDate(value: string) {
     setDate(value);
     setEditingId(null);
+    setCancelNotice(null);
   }
 
   useCalendarShortcuts({
@@ -79,15 +94,34 @@ export default function ManageReservationsPage() {
     setReload((value) => value + 1);
   }
 
-  // MH-240: the answer is the updated booking, so only its row changes
-  function handleSaved(updated: StaffBooking) {
+  // MH-240 and story MH-15: the answer is the updated booking, so only its row changes
+  function replaceBooking(updated: StaffBooking) {
     setResult((current) =>
       current && {
         ...current,
         bookings: current.bookings.map((booking) => (booking.bookingId === updated.bookingId ? updated : booking)),
       },
     );
+  }
+
+  function handleSaved(updated: StaffBooking) {
+    replaceBooking(updated);
     setEditingId(null);
+  }
+
+  async function cancelReservation(booking: StaffBooking, reason: string) {
+    const { bookingId } = booking;
+    setToCancel(null);
+    setCancelingId(bookingId);
+    setCancelNotice(null);
+    try {
+      replaceBooking(await cancelStaffBooking(bookingId, reason));
+      setCancelNotice({ ok: true, text: `Reservation #${bookingId} canceled. The hiker is notified.` });
+    } catch (err) {
+      setCancelNotice({ ok: false, text: `Could not cancel reservation #${bookingId}: ${(err as Error).message}` });
+    } finally {
+      setCancelingId(null);
+    }
   }
 
   const loading = result?.date !== date;
@@ -131,6 +165,18 @@ export default function ManageReservationsPage() {
             />
           </div>
 
+          {cancelNotice && (
+            <p
+              role={cancelNotice.ok ? "status" : "alert"}
+              className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-base ${
+                cancelNotice.ok ? "border-green-200 bg-green-50 text-green-800" : "border-red-200 bg-red-50 text-red-700"
+              }`}
+            >
+              <Icon name={cancelNotice.ok ? "check" : "warning"} className="h-5 w-5 shrink-0" />
+              {cancelNotice.text}
+            </p>
+          )}
+
           {loading ? (
             <p role="status" className="flex items-center gap-3 text-base text-stone-500">
               <Spinner />
@@ -161,10 +207,21 @@ export default function ManageReservationsPage() {
                 onEdit={setEditingId}
                 onCancelEdit={() => setEditingId(null)}
                 onSaved={handleSaved}
+                onCancelReservation={isWarden ? setToCancel : undefined}
+                cancelingId={cancelingId}
               />
             </div>
           )}
         </section>
+
+        <CancelReservationDialog
+          key={toCancel?.bookingId ?? "closed"}
+          booking={toCancel}
+          onConfirm={(reason) => {
+            if (toCancel) void cancelReservation(toCancel, reason);
+          }}
+          onCancel={() => setToCancel(null)}
+        />
 
         {/* Always open, on the day chosen above; works even when the list could not be loaded */}
         <section aria-label="New reservation" className="animate-fade-up" style={{ animationDelay: "80ms" }}>
