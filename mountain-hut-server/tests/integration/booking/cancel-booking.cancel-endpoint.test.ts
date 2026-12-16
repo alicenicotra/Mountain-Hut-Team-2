@@ -11,6 +11,7 @@ import argon2 from "argon2";
 import { and, eq } from "drizzle-orm";
 import {
   allergensTable,
+  reservationNotificationsTable,
   reservationAllergensTable,
   reservationsTable,
   tableAvailabilityTable,
@@ -142,16 +143,130 @@ describe("MH-106: DELETE /api/v1/bookings/:bookingId — Cancel a booking API", 
       expect(res.json().error).toMatch(/authentication required/i);
     });
 
-    it("403: rejects employee and warden users", async () => {
+    it("403: rejects employee users", async () => {
       const employeeCookie = await loginAs(3);
-      const resEmployee = await deleteBooking(1, employeeCookie);
-      expect(resEmployee.statusCode).toBe(403);
-      expect(resEmployee.json().error).toMatch("Insufficient permissions");
+      const res = await deleteBooking(1, employeeCookie);
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toMatch("Insufficient permissions");
+    });
+
+    it("allows a warden to cancel a booking and returns the staff booking shape", async () => {
+      const createdAt = "2026-11-15 10:00:00";
+      await testDb.insert(reservationsTable).values([
+        {
+          id: 60,
+          userId: 1,
+          slotId: 1,
+          tableId: 1,
+          partySize: 2,
+          status: "PLACED",
+          createdAt,
+        },
+        {
+          id: 61,
+          userId: 1,
+          slotId: 1,
+          tableId: 2,
+          partySize: 3,
+          status: "PLACED",
+          createdAt,
+        },
+      ]);
+      await testDb.insert(reservationAllergensTable).values({
+        reservationId: 60,
+        allergenId: 1,
+      });
 
       const wardenCookie = await loginAs(4);
-      const resWarden = await deleteBooking(1, wardenCookie);
-      expect(resWarden.statusCode).toBe(403);
-      expect(resWarden.json().error).toMatch("Insufficient permissions");
+      const res = await deleteBooking(60, wardenCookie);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({
+        bookingId: 60,
+        status: "CANCELED",
+        partySize: 5,
+        description: null,
+        allergens: [{ id: 1, name: "Peanuts" }],
+        date: futureDate,
+        slot: { id: 1, from: "12:00", to: "13:00" },
+        hiker: {
+          id: 1,
+          name: "Alice",
+          surname: "Hiker",
+          phoneNumber: null,
+          email: emails[1],
+        },
+        tables: [],
+      });
+
+      const canceledRows = await testDb
+        .select()
+        .from(reservationsTable)
+        .where(
+          and(
+            eq(reservationsTable.userId, 1),
+            eq(reservationsTable.slotId, 1),
+          ),
+        );
+      expect(canceledRows).toHaveLength(2);
+      expect(canceledRows.every((row) => row.status === "CANCELED")).toBe(true);
+
+      const notifications = await testDb
+        .select()
+        .from(reservationNotificationsTable);
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        reservationId: 60,
+        userId: 1,
+        type: "CANCELLED",
+        reason: null,
+      });
+      expect(mail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: emails[1],
+          subject: expect.stringContaining("reservation #60 was cancelled"),
+        }),
+      );
+    });
+
+    it("accepts an optional cancellation reason and rejects reasons over 500 characters", async () => {
+      await testDb.insert(reservationsTable).values({
+        id: 62,
+        userId: 1,
+        slotId: 1,
+        tableId: 1,
+        partySize: 2,
+        status: "PLACED",
+        createdAt: "2026-11-15 10:00:00",
+      });
+      const wardenCookie = await loginAs(4);
+
+      const invalid = await app.inject({
+        method: "DELETE",
+        url: "/api/v1/bookings/62",
+        headers: { cookie: wardenCookie, "content-type": "application/json" },
+        payload: { reason: "x".repeat(501) },
+      });
+      expect(invalid.statusCode).toBe(400);
+
+      const valid = await app.inject({
+        method: "DELETE",
+        url: "/api/v1/bookings/62",
+        headers: { cookie: wardenCookie, "content-type": "application/json" },
+        payload: { reason: "Hut maintenance" },
+      });
+      expect(valid.statusCode).toBe(200);
+
+      const [notification] = await testDb
+        .select()
+        .from(reservationNotificationsTable)
+        .where(eq(reservationNotificationsTable.reservationId, 62));
+      expect(notification.reason).toBe("Hut maintenance");
+      expect(mail).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          text: expect.stringContaining("Reason: Hut maintenance"),
+        }),
+      );
     });
   });
 
@@ -207,6 +322,29 @@ describe("MH-106: DELETE /api/v1/bookings/:bookingId — Cancel a booking API", 
   });
 
   describe("Status & Time Cutoff Rules", () => {
+    it("409: rejects a warden cancellation after the slot has started", async () => {
+      await testDb.insert(reservationsTable).values({
+        id: 23,
+        userId: 1,
+        slotId: 3,
+        tableId: 1,
+        partySize: 2,
+        status: "PLACED",
+        createdAt: "2026-11-05 10:00:00",
+      });
+
+      const wardenCookie = await loginAs(4);
+      const res = await deleteBooking(23, wardenCookie);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toMatch(/time slot has already started/i);
+
+      const [row] = await testDb
+        .select()
+        .from(reservationsTable)
+        .where(eq(reservationsTable.id, 23));
+      expect(row.status).toBe("PLACED");
+    });
+
     it("409: rejects cancelling an already CANCELED booking", async () => {
       await testDb.insert(reservationsTable).values({
         id: 20,

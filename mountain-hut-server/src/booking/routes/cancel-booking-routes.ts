@@ -1,15 +1,26 @@
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 
 import { SmtpEmailSender, type EmailSender } from "#src/notifications/sender";
 import { sendRouteError } from "#src/shared/errors";
-import { requireHiker } from "#src/shared/hooks/require-role";
+import { requireRole } from "#src/shared/hooks/require-role";
+import { notifyReservationChange } from "#src/notifications/reservation-change-notification";
 
 import { BookingError } from "../services/booking.ts";
-import { cancelBookingWithDetails } from "../services/cancel-booking.ts";
+import {
+  cancelBookingByWardenWithDetails,
+  cancelBookingWithDetails,
+} from "../services/cancel-booking.ts";
 import {
   bookingEmailDetails,
   sendBookingNotification,
 } from "../services/booking-notification.ts";
+
+const cancelReasonSchema = z
+  .object({
+    reason: z.string().max(500).optional(),
+  })
+  .strict();
 
 export async function cancelBookingRoutes(
   app: FastifyInstance,
@@ -19,12 +30,14 @@ export async function cancelBookingRoutes(
   app.delete(
     "/bookings/:bookingId",
     {
-      preHandler: requireHiker,
+      preHandler: requireRole(["HIKER", "WARDEN"]),
       schema: {
         tags: ["Bookings"],
         summary: "Cancel a booking",
-        description: `Roles: \`HIKER\`. Cancels a placed booking at any time. All table
-reservations for this booking are set to \`CANCELED\`, releasing the seats.`,
+        description: `Roles: \`HIKER\`, \`WARDEN\`. Hikers may cancel only their own
+bookings at any time. Wardens may cancel any placed booking before its slot
+starts. Canceled table reservations release their seats. Wardens may provide an
+optional cancellation reason of up to 500 characters; the hiker is notified.`,
         operationId: "cancelBooking",
         // params: bookingParamSchema,
         // response: {
@@ -54,6 +67,40 @@ reservations for this booking are set to \`CANCELED\`, releasing the seats.`,
       }
 
       try {
+        if (request.user!.type === "WARDEN") {
+          const parsedBody = cancelReasonSchema.safeParse(request.body ?? {});
+          if (!parsedBody.success) {
+            return reply.status(400).send({
+              error: "Invalid request body",
+              details: parsedBody.error.issues,
+            });
+          }
+
+          const { booking } = await cancelBookingByWardenWithDetails({
+            bookingId,
+            wardenId: request.user!.id,
+          });
+          const notification = await notifyReservationChange(
+            {
+              reservationId: bookingId,
+              type: "CANCELLED",
+              reason: parsedBody.data.reason,
+            },
+            {
+              log: {
+                error: (err, message) =>
+                  request.log.error({ err, bookingId }, message),
+              },
+            },
+          );
+          if (!notification) {
+            throw new Error(
+              `Reservation cancellation notification could not be created for booking ${bookingId}`,
+            );
+          }
+          return reply.status(200).send(booking);
+        }
+
         const {
           cancellation: result,
           slot,
