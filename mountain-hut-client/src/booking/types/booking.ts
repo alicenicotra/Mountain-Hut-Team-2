@@ -119,3 +119,34 @@ export interface CancelBookingResult {
   id: number;
   status: "CANCELED";
 }
+
+// --- GET /api/v1/reservation-notifications (MH-243 / MH-245) ---
+
+export type ReservationNotificationType = "MODIFIED" | "CANCELLED";
+
+// one changed field, old and new value as display strings
+export interface ReservationChange {
+  field: string;
+  before: string | null;
+  after: string | null;
+}
+
+export interface ReservationNotification {
+  id: number;
+  reservationId: number;
+  type: ReservationNotificationType;
+  changes: ReservationChange[];
+  reason: string | null;
+  read: boolean;
+  createdAt: string;
+  // the reservation as it is now (after the change)
+  reservation: {
+    id: number;
+    date: string;
+    from: string;
+    to: string;
+    tableCode: string;
+    partySize: number;
+    status: "PLACED" | "FULFILLED" | "CANCELED";
+  };
+}

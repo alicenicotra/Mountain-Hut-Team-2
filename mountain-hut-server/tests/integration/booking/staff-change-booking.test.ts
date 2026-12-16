@@ -19,6 +19,7 @@ import {
   timeSlotTable,
 } from "#src/db/schema";
 import { getMockedDatabase } from "../helpers/db.ts";
+import { emailSender } from "#src/notifications/sender";
 import { resetTestDatabase } from "../../test-database.ts";
 import { loginAndGetCookie } from "../helpers/auth.ts";
 import {
@@ -47,7 +48,10 @@ let employeeCookie = "";
 
 beforeAll(async () => await app.ready());
 
+const sendEmail = vi.spyOn(emailSender, "send");
+
 beforeEach(async () => {
+  sendEmail.mockReset().mockResolvedValue(undefined);
   await resetTestDatabase(client);
   hiker = await seedRandomUserWithRole(testDb, "HIKER");
   otherHiker = await seedRandomUserWithRole(testDb, "HIKER", "OTHER_HIKER");
@@ -221,6 +225,101 @@ describe("PATCH /api/v1/bookings/:bookingId", () => {
     const cleared = await patch({ allergenIds: [] });
     expect(cleared.json().allergens).toEqual([]);
     expect(await testDb.select().from(reservationAllergensTable)).toEqual([]);
+  });
+
+  describe("MH-14: telling the hiker", () => {
+    async function seedBooking() {
+      const [t2, t4] = await testDb
+        .insert(tablesTable)
+        .values([
+          { code: "T2", seats: 2 },
+          { code: "T4", seats: 4 },
+        ])
+        .returning();
+      const [slot] = await testDb
+        .insert(timeSlotTable)
+        .values([{ date: formatHutDate(4), from: "19:00", to: "21:00" }])
+        .returning();
+      await testDb.insert(tableAvailabilityTable).values([
+        { slotId: slot.id, tableId: t2.id },
+        { slotId: slot.id, tableId: t4.id },
+      ]);
+      const [booking] = await testDb
+        .insert(reservationsTable)
+        .values({
+          userId: hiker.id,
+          slotId: slot.id,
+          tableId: t2.id,
+          partySize: 2,
+          status: "PLACED",
+        })
+        .returning();
+      return booking;
+    }
+
+    const patch = (id: number, cookie: string, payload: object) =>
+      app.inject({
+        method: "PATCH",
+        url: `/api/v1/bookings/${id}`,
+        headers: { cookie },
+        payload,
+      });
+
+    const notificationsOf = async (cookie: string) =>
+      (
+        await app.inject({
+          method: "GET",
+          url: "/api/v1/reservation-notifications",
+          headers: { cookie },
+        })
+      ).json();
+
+    it("saves a notification with the changes and emails the hiker", async () => {
+      const booking = await seedBooking();
+
+      const res = await patch(booking.id, employeeCookie, {
+        partySize: 4,
+        description: "Peanut allergy",
+      });
+      expect(res.statusCode).toBe(StatusCodes.OK);
+
+      const list = await notificationsOf(hikerCookie);
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({
+        reservationId: booking.id,
+        type: "MODIFIED",
+        read: false,
+        changes: [
+          { field: "partySize", before: "2", after: "4" },
+          { field: "table", before: "T2", after: "T4" },
+          { field: "description", before: null, after: "Peanut allergy" },
+        ],
+      });
+      expect(await notificationsOf(otherHikerCookie)).toEqual([]);
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+      expect(sendEmail.mock.calls[0][0].to).toBe(hiker.email);
+    });
+
+    it("does not notify when nothing changed or the hiker made the change", async () => {
+      const booking = await seedBooking();
+
+      await patch(booking.id, employeeCookie, { partySize: 2 });
+      expect(sendEmail).not.toHaveBeenCalled();
+
+      const own = await patch(booking.id, hikerCookie, { partySize: 1 });
+      expect(own.statusCode).toBe(StatusCodes.OK);
+      expect(await notificationsOf(hikerCookie)).toEqual([]);
+    });
+
+    it("still saves the change when the email cannot be sent", async () => {
+      sendEmail.mockRejectedValue(new Error("SMTP down"));
+      const booking = await seedBooking();
+
+      const res = await patch(booking.id, employeeCookie, { partySize: 1 });
+
+      expect(res.statusCode).toBe(StatusCodes.OK);
+      expect(await notificationsOf(hikerCookie)).toHaveLength(1);
+    });
   });
 
   it("rejects staff late changes after slot start, non-placed bookings, and insufficient seats", async () => {
