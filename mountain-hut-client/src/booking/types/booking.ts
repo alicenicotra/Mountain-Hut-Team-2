@@ -44,6 +44,7 @@ export interface CreateStaffBookingRequest {
   hikerId: number;
   slotId: number;
   partySize: number;
+  description?: string; // allergies, intolerances and notes, max 1000 chars
 }
 
 // --- GET /api/v1/bookings/mine (MH-36) ---
@@ -60,6 +61,37 @@ export interface MyBooking {
   allergens?: Allergen[];
   createdAt: string; // "YYYY-MM-DD HH:MM:SS" in UTC
   reservations: Reservation[];
+}
+
+// --- GET /api/v1/bookings?from=&to=  ---
+
+export interface StaffBooking {
+  bookingId: number;
+  status: "PLACED" | "CANCELED" | "FULFILLED";
+  partySize: number;
+  description: string | null;
+  allergens: Allergen[]; // [] if none
+  date: string; // "YYYY-MM-DD"
+  slot: { id: number; from: string; to: string }; // "HH:MM"
+  hiker: {
+    id: number;
+    name: string;
+    // null for walk-in hikers created with just a name
+    surname: string | null;
+    phoneNumber: string | null;
+    email: string | null;
+  };
+  tables: { id: number; code: string; seats: number }[]; // [] when canceled
+}
+
+// --- PATCH /api/v1/bookings/:id (MH-240) ---
+
+// send only what changes, at least one field; null or [] clears them.
+// The answer is the updated booking, like one item of the staff list
+export interface UpdateStaffBookingRequest {
+  partySize?: number;
+  description?: string | null;
+  allergenIds?: number[];
 }
 
 // --- PATCH /api/v1/bookings/:id (MH-39) ---

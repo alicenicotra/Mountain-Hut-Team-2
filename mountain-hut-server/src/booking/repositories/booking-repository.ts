@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import type { DbExecutor } from "../../db/types.ts";
 import {
   allergensTable, reservationAllergensTable, reservationsTable,
@@ -37,6 +37,20 @@ export async function findActiveBooking(tx: DbExecutor, userId: number, slotId: 
     .where(and(eq(reservationsTable.userId, userId), eq(reservationsTable.slotId, slotId),
       nonCanceledReservation())).limit(1);
   return booking;
+}
+
+/** One row per reservation/allergen pair, sorted by allergen ID. */
+export async function findReservationAllergens(tx: DbExecutor, ids: number[]) {
+  if (ids.length === 0) return [];
+  return tx.select({
+    reservationId: reservationAllergensTable.reservationId,
+    id: allergensTable.id,
+    name: allergensTable.name,
+  })
+    .from(reservationAllergensTable)
+    .innerJoin(allergensTable, eq(reservationAllergensTable.allergenId, allergensTable.id))
+    .where(inArray(reservationAllergensTable.reservationId, ids))
+    .orderBy(asc(allergensTable.id));
 }
 
 export async function getReservationAllergenNames(tx: DbExecutor, ids: number[]) {

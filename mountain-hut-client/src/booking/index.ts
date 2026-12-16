@@ -1,6 +1,7 @@
 export { default as BookingPage } from "./pages/BookingPage.tsx";
 export { default as MyBookingsPage } from "./pages/MyBookingsPage.tsx";
-export { default as EmployeeReservationPage } from "./pages/EmployeeReservationPage.tsx";
+export { default as ManageReservationsPage } from "./pages/ManageReservationsPage.tsx";
+export { default as NewReservationForm } from "./components/NewReservationForm.tsx";
 export { default as ChangeBookingPanel } from "./components/ChangeBookingPanel.tsx";
 export { default as RequirementsFields } from "./components/RequirementsFields.tsx";
 export { default as HikerSearch } from "./components/HikerSearch.tsx";

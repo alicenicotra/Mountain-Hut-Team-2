@@ -251,6 +251,27 @@ describe("MH-24: Integration tests — Reserve for a hiker (MH-07)", () => {
       expect(slot1After.availableSeats).toBe(8);
     });
 
+    it("saves the allergies and notes written by staff", async () => {
+      const res = await postStaffBooking({
+        hikerId: 1,
+        slotId: 1,
+        partySize: 2,
+        description: "  Peanut allergy  ",
+      });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.json().description).toBe("Peanut allergy");
+      expect((await reservationRows())[0].description).toBe("Peanut allergy");
+
+      const tooLong = await postStaffBooking({
+        hikerId: 2,
+        slotId: 1,
+        partySize: 2,
+        description: "a".repeat(1001),
+      });
+      expect(tooLong.statusCode).toBe(400);
+    });
+
     it("WARDEN reserves for a registered HIKER; follows the same lifecycle", async () => {
       const res = await postStaffBooking(
         { hikerId: 2, slotId: 1, partySize: 2 },
