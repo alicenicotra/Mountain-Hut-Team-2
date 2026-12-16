@@ -13,6 +13,7 @@ import { availabilityRoutes } from "#src/booking/routes/availability-routes";
 import { bookingRoutes } from "#src/booking/routes/booking-routes";
 import { cancelBookingRoutes } from "#src/booking/routes/cancel-booking-routes";
 import { changeBookingRoutes } from "#src/booking/routes/change-booking-routes";
+import { reservationNotificationRoutes } from "#src/booking/routes/reservation-notification-routes";
 import { dishRoutes } from "#src/menus/dishes/dish-routes";
 import { mealRoutes } from "#src/menus/meals/meal-routes";
 import { env } from "#src/config";
@@ -25,6 +26,7 @@ import { userResponseSchema } from "#src/users/user-schema";
 import { userRoutes } from "#src/users/user-routes";
 import { swaggerPlugin } from "./shared/plugins/swagger.ts";
 import { errorHandlerPlugin } from "./shared/plugins/error-handler.ts";
+import { listBookingRoutes } from "./booking/routes/list-booking-routes.ts";
 
 export function buildApp(opts: FastifyServerOptions = {}) {
   const server = Fastify({
@@ -66,8 +68,10 @@ export function buildApp(opts: FastifyServerOptions = {}) {
   server.register(availabilityRoutes, { prefix: BASE_URL });
   server.register(bookingRoutes, { prefix: BASE_URL });
   server.register(changeBookingRoutes, { prefix: BASE_URL });
+  server.register(listBookingRoutes, { prefix: BASE_URL });
   server.register(staffBookingRoutes, { prefix: BASE_URL });
   server.register(cancelBookingRoutes, { prefix: BASE_URL });
+  server.register(reservationNotificationRoutes, { prefix: BASE_URL });
 
   server.register(hikeRoutes, { prefix: `${BASE_URL}/hikes` });
 

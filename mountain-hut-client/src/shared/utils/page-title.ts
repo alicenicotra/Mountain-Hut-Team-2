@@ -14,7 +14,7 @@ const TITLES: Record<string, string> = {
   "/employee": "Dashboard",
   "/employee/slots": "Manage slots",
   "/employee/menus": "Manage menus",
-  "/employee/reservations": "New reservation",
+  "/employee/reservations": "Manage reservations",
   "/employee/hikes": "Active hikes",
 };
 

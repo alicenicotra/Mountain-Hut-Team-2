@@ -1,7 +1,7 @@
 import { BrowserRouter, Routes, Route } from "react-router";
 import { Layout, HomePage, NotFoundPage } from "./shared/index.ts";
 import { AuthProvider, RequireRole, LoginPage, RegisterPage, ForgotPasswordPage, ResetPasswordPage } from "./auth/index.ts";
-import { BookingPage, EmployeeReservationPage, MyBookingsPage } from "./booking/index.ts";
+import { BookingPage, ManageReservationsPage, MyBookingsPage, NotificationsProvider } from "./booking/index.ts";
 import { EmployeeSlotsPage } from "./slots/index.ts";
 import { ManageMenusPage } from "./menus/index.ts";
 import { MealsPage } from "./meals/index.ts";
@@ -13,6 +13,7 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <NotificationsProvider>
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<HomePage />} />
@@ -38,7 +39,7 @@ function App() {
               <Route path="employee" element={<EmployeeDashboardPage />} />
               <Route path="employee/slots" element={<EmployeeSlotsPage />} />
               <Route path="employee/menus" element={<ManageMenusPage />} />
-              <Route path="employee/reservations" element={<EmployeeReservationPage />} />
+              <Route path="employee/reservations" element={<ManageReservationsPage />} />
               <Route path="employee/hikes" element={<StaffHikesPage />} />
               <Route path="employee/hikes/:id/emergency" element={<EmergencyDetailsPage />} />
             </Route>
@@ -46,6 +47,7 @@ function App() {
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>
+        </NotificationsProvider>
       </AuthProvider>
     </BrowserRouter>
   );
