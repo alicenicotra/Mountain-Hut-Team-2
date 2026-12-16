@@ -29,7 +29,7 @@ interface StaffReservationListProps {
   onSaved: (updated: StaffBooking) => void;
   // story MH-15: only the warden cancels, so without this there is no Cancel button
   onCancelReservation?: (booking: StaffBooking) => void;
-  // the reservation being canceled right now
+  // the reservation being canceled right now: until it ends, no other one can be canceled
   cancelingId?: number | null;
 }
 
@@ -129,7 +129,7 @@ export default function StaffReservationList({
                     <button
                       type="button"
                       onClick={() => onCancelReservation?.(booking)}
-                      disabled={canceling}
+                      disabled={cancelingId !== null}
                       aria-label={`Cancel reservation #${booking.bookingId}`}
                       className={`${secondaryButton} border-red-600 px-3 py-1 text-red-700 hover:bg-red-50`}
                     >

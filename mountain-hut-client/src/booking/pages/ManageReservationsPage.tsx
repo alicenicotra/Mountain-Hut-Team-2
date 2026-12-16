@@ -32,8 +32,9 @@ interface BookingsResult {
   error: string | null;
 }
 
-// The outcome of the last cancellation, shown above the list
+// The outcome of the last cancellation, shown above the list of its own day only
 interface CancelNotice {
+  date: string;
   ok: boolean;
   text: string;
 }
@@ -110,15 +111,17 @@ export default function ManageReservationsPage() {
   }
 
   async function cancelReservation(booking: StaffBooking, reason: string) {
-    const { bookingId } = booking;
+    const { bookingId, date: day } = booking;
     setToCancel(null);
+    // one cancellation at a time: a second one would overwrite cancelingId
+    if (cancelingId !== null) return;
     setCancelingId(bookingId);
     setCancelNotice(null);
     try {
       replaceBooking(await cancelStaffBooking(bookingId, reason));
-      setCancelNotice({ ok: true, text: `Reservation #${bookingId} canceled. The hiker is notified.` });
+      setCancelNotice({ date: day, ok: true, text: `Reservation #${bookingId} canceled. The hiker is notified.` });
     } catch (err) {
-      setCancelNotice({ ok: false, text: `Could not cancel reservation #${bookingId}: ${(err as Error).message}` });
+      setCancelNotice({ date: day, ok: false, text: `Could not cancel reservation #${bookingId}: ${(err as Error).message}` });
     } finally {
       setCancelingId(null);
     }
@@ -165,7 +168,7 @@ export default function ManageReservationsPage() {
             />
           </div>
 
-          {cancelNotice && (
+          {cancelNotice?.date === date && (
             <p
               role={cancelNotice.ok ? "status" : "alert"}
               className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-base ${

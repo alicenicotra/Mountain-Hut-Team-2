@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -45,6 +45,16 @@ function reservation(overrides: Partial<StaffBooking> = {}): StaffBooking {
 const lunch = reservation({ bookingId: 14, slot: { id: 2, from: "11:00", to: "13:00" } }); // started at 11:00
 const canceled = reservation({ bookingId: 13, status: "CANCELED", tables: [] });
 const fulfilled = reservation({ bookingId: 15, status: "FULFILLED" });
+const anna = reservation({ bookingId: 16, hiker: { id: 8, name: "Anna", surname: null, phoneNumber: null, email: null } });
+
+// A backend answer that arrives only when the test says so
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 
 function renderPage(type: UserType | null = "WARDEN") {
   const auth: AuthContextValue = {
@@ -253,6 +263,54 @@ describe("ManageReservationsPage, cancel a reservation (story MH-15)", () => {
       await user.click(screen.getByRole("button", { name: "Next day" }));
 
       expect(screen.queryByText(/Could not cancel reservation/)).not.toBeInTheDocument();
+    });
+
+    // PR #144 review: a second cancellation used to overwrite the first one
+    it("cancels one reservation at a time: the other Cancel buttons wait until the first one ends", async () => {
+      vi.mocked(getStaffBookings).mockResolvedValue([reservation(), anna]);
+      const first = deferred<StaffBooking>();
+      vi.mocked(cancelStaffBooking).mockReturnValueOnce(first.promise);
+      const user = renderPage();
+      const box = await openDialog(user);
+      await user.click(within(box).getByRole("button", { name: "Yes, cancel reservation" }));
+
+      expect(cancelButton(12)).toHaveTextContent("Canceling…");
+      expect(cancelButton(12)).toBeDisabled();
+      expect(cancelButton(16)).toHaveTextContent("Cancel");
+      expect(cancelButton(16)).toBeDisabled();
+
+      await act(async () => first.resolve({ ...canceled, bookingId: 12 }));
+
+      expect(cancelButton(12)).not.toBeInTheDocument();
+      expect(cancelButton(16)).toBeEnabled();
+      expect(cancelStaffBooking).toHaveBeenCalledTimes(1);
+
+      vi.mocked(cancelStaffBooking).mockResolvedValueOnce({ ...anna, status: "CANCELED", tables: [] });
+      await user.click(cancelButton(16)!);
+      await user.click(within(dialog()).getByRole("button", { name: "Yes, cancel reservation" }));
+
+      expect(cancelStaffBooking).toHaveBeenLastCalledWith(16, "");
+      expect(await screen.findByRole("status")).toHaveTextContent("Reservation #16 canceled.");
+    });
+
+    // PR #144 review: a late answer used to show its notice on the day chosen meanwhile
+    it("does not show the outcome of a cancellation on another day chosen while it was pending", async () => {
+      const nextDay = reservation({ bookingId: 20, date: "2026-11-05" });
+      vi.mocked(getStaffBookings).mockResolvedValueOnce([reservation()]).mockResolvedValueOnce([nextDay]);
+      const pending = deferred<StaffBooking>();
+      vi.mocked(cancelStaffBooking).mockReturnValueOnce(pending.promise);
+      const user = renderPage();
+      const box = await openDialog(user);
+      await user.click(within(box).getByRole("button", { name: "Yes, cancel reservation" }));
+
+      await user.click(screen.getByRole("button", { name: "Next day" }));
+      await row(20);
+      expect(cancelButton(20)).toBeDisabled();
+      await act(async () => pending.resolve({ ...canceled, bookingId: 12 }));
+
+      // the answer has arrived: the buttons work again, but the notice belongs to the other day
+      await waitFor(() => expect(cancelButton(20)).toBeEnabled());
+      expect(screen.queryByText(/Reservation #12 canceled/)).not.toBeInTheDocument();
     });
   });
 });
