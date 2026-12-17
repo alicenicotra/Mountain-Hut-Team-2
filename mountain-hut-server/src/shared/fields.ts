@@ -69,4 +69,3 @@ export const accountProfileFields = {
   notes: z.string().optional(),
   emergencyContact: phoneFormat.optional(),
 };
-
