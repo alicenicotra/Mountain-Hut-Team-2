@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router";
 import { getRegisteredHikes } from "../api/hikes-api.ts";
 import { useHikeParties, type MembersByHike } from "../hooks/useHikeParties.ts";
 import type { PartyMember, StaffHike } from "../types/hike.ts";
@@ -153,7 +154,7 @@ function StaffHikeCard({
         </ul>
       )}
 
-      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-stone-200 pt-2 text-sm">
+      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-stone-200 pt-2 text-sm">
         {hike.hiker.phoneNumber ? (
           <a
             href={telHref(hike.hiker.phoneNumber)}
@@ -172,6 +173,15 @@ function StaffHikeCard({
             Emergency contact: {hike.emergencyContactPhone}
           </a>
         )}
+        {/* MH-260: the full details to pass to rescue services */}
+        <Link
+          to={`/employee/hikes/${hike.id}/emergency`}
+          aria-label={`Emergency details for ${hike.hiker.name} ${hike.hiker.surname}`}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1.5 font-semibold text-red-700 shadow-xs transition-colors hover:border-red-400 hover:bg-red-50 sm:ml-auto"
+        >
+          <Icon name="shield" className="w-4 h-4" />
+          Emergency details
+        </Link>
       </div>
     </li>
   );
