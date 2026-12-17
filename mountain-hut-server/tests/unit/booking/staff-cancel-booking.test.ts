@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { db } from "#src/db/database";
 import { cancelBookingByWardenWithDetails } from "#src/booking/services/cancel-booking";
+import { reconcileWaitingListSlot } from "#src/waiting-list/offer-engine";
+
+vi.mock("#src/waiting-list/offer-engine", () => ({
+  reconcileWaitingListSlot: vi.fn().mockResolvedValue([]),
+}));
 
 vi.mock("#src/db/database", () => ({
   db: { transaction: vi.fn() },
@@ -125,6 +130,7 @@ describe("cancelBookingByWardenWithDetails", () => {
     });
     expect(updateSet).toHaveBeenCalledWith({ status: "CANCELED" });
     expect(updateWhere).toHaveBeenCalledOnce();
+    expect(reconcileWaitingListSlot).toHaveBeenCalledWith(expect.anything(), 5);
   });
 
   it("normalizes omitted optional hiker and description fields to null", async () => {

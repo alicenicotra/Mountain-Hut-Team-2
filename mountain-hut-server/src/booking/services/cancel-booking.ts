@@ -176,6 +176,8 @@ export async function cancelBookingByWardenWithDetails(
       .set({ status: "CANCELED" })
       .where(bookingCondition);
 
+    await reconcileWaitingListSlot(tx, selected.slotId);
+
     return {
       booking: {
         bookingId,
