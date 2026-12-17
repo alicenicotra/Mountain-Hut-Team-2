@@ -280,6 +280,24 @@ describe('EmployeeDashboardPage', () => {
     const shortcuts = screen.getByRole('navigation', { name: 'Shortcuts' })
     expect(within(shortcuts).getByRole('link', { name: /Manage slots/ })).toHaveAttribute('href', '/employee/slots')
     expect(within(shortcuts).getByRole('link', { name: /Manage menus/ })).toHaveAttribute('href', '/employee/menus')
-    expect(within(shortcuts).getByRole('link', { name: /New reservation/ })).toHaveAttribute('href', '/employee/reservations')
+    // MH-249: the reservations page opens on the picked day, today at first
+    expect(within(shortcuts).getByRole('link', { name: /Manage reservations/ })).toHaveAttribute(
+      'href',
+      '/employee/reservations?date=2026-12-15',
+    )
+  })
+
+  it('opens Manage reservations on the day picked in the calendar', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByRole('list', { name: 'Slots of the day' })
+
+    await user.click(day('Friday 18 December 2026'))
+
+    const shortcuts = screen.getByRole('navigation', { name: 'Shortcuts' })
+    expect(within(shortcuts).getByRole('link', { name: /Manage reservations/ })).toHaveAttribute(
+      'href',
+      '/employee/reservations?date=2026-12-18',
+    )
   })
 })

@@ -12,6 +12,7 @@ const staffBookingSchema = z
     hikerId: positiveIdField,
     slotId: positiveIdField,
     partySize: bookingPartySizeField,
+    description: z.string().max(1000).optional(),
   })
   .strict();
 
@@ -24,7 +25,8 @@ export async function staffBookingRoutes(app: FastifyInstance) {
         tags: ["Bookings"],
         summary: "Book a slot for a hiker",
         description: `Roles: \`EMPLOYEE\`, \`WARDEN\`. Books for an existing hiker. Unlike hikers,
-staff can book until the slot starts. No confirmation email is sent.`,
+staff can book until the slot starts. An optional \`description\` carries allergies,
+intolerances and notes. No confirmation email is sent.`,
         operationId: "createStaffBooking",
         // body: staffBookingSchema,
         // response: {
@@ -47,7 +49,7 @@ staff can book until the slot starts. No confirmation email is sent.`,
         return sendValidationError(reply, "Invalid request body", parsed.error.issues);
       }
 
-      const { hikerId, slotId, partySize } = parsed.data;
+      const { hikerId, slotId, partySize, description } = parsed.data;
       try {
         // Only authenticated staff can bypass the hiker two-hour cutoff.
         // The slot must not have started; all other booking rules remain.
@@ -55,6 +57,7 @@ staff can book until the slot starts. No confirmation email is sent.`,
           userId: hikerId,
           slotId,
           partySize,
+          description,
           allowStaffLateBooking: true,
         });
         return reply.status(201).send(booking);

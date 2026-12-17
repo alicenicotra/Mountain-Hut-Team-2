@@ -1,13 +1,15 @@
-import { bookingEmailDetails } from "../services/booking-email-details.ts";
-import { sendRouteError } from "#src/shared/errors";
 import type { FastifyInstance } from "fastify";
+
+import { SmtpEmailSender, type EmailSender } from "#src/notifications/sender";
+import { sendRouteError } from "#src/shared/errors";
+import { requireHiker } from "#src/shared/hooks/require-role";
+
 import { BookingError } from "../services/booking.ts";
 import { cancelBookingWithDetails } from "../services/cancel-booking.ts";
 import {
-  sendBookingCancellation,
+  bookingEmailDetails,
+  sendBookingNotification,
 } from "../services/booking-notification.ts";
-import { SmtpEmailSender, type EmailSender } from "../../notifications/sender.ts";
-import { requireHiker } from "#src/shared/hooks/require-role";
 
 export async function cancelBookingRoutes(
   app: FastifyInstance,
@@ -64,11 +66,23 @@ reservations for this booking are set to \`CANCELED\`, releasing the seats.`,
         });
 
         if (request.user!.email) {
-          void sendBookingCancellation(mailSender, request.user!.email, bookingEmailDetails(
-              `MH-${result.id}`, `${request.user!.name} ${request.user!.surname ?? ""}`.trim(),
-              slot, partySize, description, allergens,
-            )).catch((err) => {
-            request.log.error({ err, bookingId }, "Failed to send booking cancellation email");
+          void sendBookingNotification(
+            mailSender,
+            request.user!.email,
+            bookingEmailDetails(
+              `MH-${result.id}`,
+              `${request.user!.name} ${request.user!.surname ?? ""}`.trim(),
+              slot,
+              partySize,
+              description,
+              allergens,
+            ),
+            "cancellation",
+          ).catch((err) => {
+            request.log.error(
+              { err, bookingId },
+              "Failed to send booking cancellation email",
+            );
           });
         }
         return reply.status(200).send(result);

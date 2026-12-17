@@ -7,6 +7,8 @@ import type {
   CreateBookingRequest,
   CreateStaffBookingRequest,
   MyBooking,
+  StaffBooking,
+  UpdateStaffBookingRequest,
 } from "../types/booking.ts";
 
 // optional extras for a booking (MH-05)
@@ -39,6 +41,22 @@ export function createStaffBooking(body: CreateStaffBookingRequest) {
   return apiFetch<BookingResult>("/staff/bookings", {
     method: "POST",
     body: JSON.stringify(body),
+  });
+}
+
+// GET /api/v1/bookings: all reservations between two dates, both included,
+// sorted by date and slot time (staff only)
+export function getStaffBookings(from: string, to: string) {
+  const params = new URLSearchParams({ from, to });
+  return apiFetch<StaffBooking[]>(`/bookings?${params}`);
+}
+
+// PATCH /api/v1/bookings/:id: staff change the party size, notes or
+// allergens of a placed booking (MH-240); returns the updated booking
+export function updateStaffBooking(bookingId: number, changes: UpdateStaffBookingRequest) {
+  return apiFetch<StaffBooking>(`/bookings/${bookingId}`, {
+    method: "PATCH",
+    body: JSON.stringify(changes),
   });
 }
 

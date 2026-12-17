@@ -5,6 +5,7 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
+import { clickNavMenuItem } from "./navbar.ts";
 
 // From the backend seed, see the server README
 const EMPLOYEE = {
@@ -114,6 +115,13 @@ async function createSlot(
   return `${from}–${to}`;
 }
 
+// MH-249: the creation flow is always open next to the list of Manage
+// reservations, and books on the day of the page's day bar (the "Day" field
+// chooseDay fills)
+async function openNewReservation(page: Page) {
+  await expect(page.getByText("When and how many")).toBeVisible();
+}
+
 async function chooseDay(page: Page, day: string) {
   await page.getByLabel("Day", { exact: true }).fill(day);
   await expect(page.getByText("Loading…")).toHaveCount(0);
@@ -151,6 +159,7 @@ function hutInstant(date: string, time: string): Date {
 async function openAt(page: Page, day: string, time: string) {
   await page.clock.setFixedTime(hutInstant(day, time));
   await page.reload();
+  await openNewReservation(page);
   await chooseDay(page, day);
 }
 
@@ -165,7 +174,7 @@ test.describe("who can open the page", () => {
 
     await expect(page).toHaveURL(/\/employee\/reservations/);
     await expect(
-      page.getByRole("heading", { name: "New reservation" }),
+      page.getByRole("heading", { name: "Manage reservations" }),
     ).toBeVisible();
   });
 
@@ -178,14 +187,14 @@ test.describe("who can open the page", () => {
     await logIn(page, hiker.email, PASSWORD);
     await expect(page).toHaveURL(/\/booking/);
     await expect(
-      page.getByRole("link", { name: "New reservation" }),
+      page.getByRole("button", { name: "Manage" }),
     ).toHaveCount(0);
 
     await page.goto("/employee/reservations");
 
     await expect(page).not.toHaveURL(/\/employee\/reservations/);
     await expect(
-      page.getByRole("heading", { name: "New reservation" }),
+      page.getByRole("heading", { name: "Manage reservations" }),
     ).toHaveCount(0);
   });
 });
@@ -194,14 +203,13 @@ test.describe("as an employee", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/login");
     await logIn(page, EMPLOYEE.email, EMPLOYEE.password);
-    // MH-173: staff land on the dashboard, which also has a "New reservation" shortcut
+    // MH-173: staff land on the dashboard; MH-249: the page is in the Manage menu
     await expect(page).toHaveURL(/\/employee$/);
-    await page
-      .getByRole("link", { name: "New reservation", exact: true })
-      .click();
+    await clickNavMenuItem(page, "Manage", "Manage reservations");
     await expect(
-      page.getByRole("heading", { name: "New reservation" }),
+      page.getByRole("heading", { name: "Manage reservations" }),
     ).toBeVisible();
+    await openNewReservation(page);
   });
 
   test("reserves for a hiker and sees the table to show them", async ({
@@ -226,13 +234,16 @@ test.describe("as an employee", () => {
     await reserveButton(page).click();
 
     await expect(page.getByText("✓ Reservation confirmed")).toBeVisible();
-    await expect(page.getByText("T3 · 2 seats")).toBeVisible();
+    // only the confirmation: the list below also shows the new reservation
+    await expect(
+      page.getByRole("paragraph").filter({ hasText: /^T3 · 2 seats$/ }),
+    ).toBeVisible();
     await expect(
       page.getByText(new RegExp(`${hiker.name} ${hiker.surname} · 2 people`)),
     ).toBeVisible();
 
     // The seats are taken for real: the next reservation sees fewer of them
-    await page.getByRole("button", { name: "New reservation" }).click();
+    await page.getByRole("button", { name: "New reservation", exact: true }).click();
     await expect(slotTile(page, time)).toContainText("2 seats free");
 
     // And the booking belongs to the hiker, not to the employee
@@ -361,6 +372,7 @@ test.describe("as an employee", () => {
 
     // The page opens on today, and loaded its slots before this one existed
     await page.reload();
+    await openNewReservation(page);
     await chooseDay(page, now.date);
     await slotTile(page, time).click();
     await pickHiker(page, hiker);
@@ -407,7 +419,7 @@ test.describe("as an employee", () => {
     await slotTile(page, time).click();
     await pickHiker(page, hiker);
     await reserveButton(page).click();
-    await page.getByRole("button", { name: "New reservation" }).click();
+    await page.getByRole("button", { name: "New reservation", exact: true }).click();
 
     await slotTile(page, time).click();
     await pickHiker(page, hiker);
@@ -500,7 +512,7 @@ test.describe("as an employee", () => {
       await hikerContext.close();
 
       // The seats are taken for real
-      await page.getByRole("button", { name: "New reservation" }).click();
+      await page.getByRole("button", { name: "New reservation", exact: true }).click();
       await expect(slotTile(page, time)).toContainText("2 seats free");
     });
 
@@ -525,7 +537,7 @@ test.describe("as an employee", () => {
       await expect(page.getByText(/Temporary password/)).toHaveCount(0);
 
       // Now the hiker is in the system: the staff find them by name
-      await page.getByRole("button", { name: "New reservation" }).click();
+      await page.getByRole("button", { name: "New reservation", exact: true }).click();
       await slotTile(page, dinner).click();
       await searchField(page).fill(name);
       await page.getByRole("button", { name: new RegExp(name) }).click();

@@ -121,11 +121,12 @@ describe("Navbar", () => {
     expect(userButton.className).not.toContain("after:bg-green-600");
   });
 
-  it("shows New reservation and Active hikes in the top bar and Hut Mail inside the user menu for employees", () => {
+  it("shows Active hikes in the top bar and Hut Mail inside the user menu for employees", () => {
     renderNavbarAs(fakeUser("EMPLOYEE"));
     expect(screen.getByText("Dashboard")).toBeInTheDocument();
-    expect(screen.getByText("New reservation")).toBeInTheDocument();
     expect(screen.getByText("Active hikes")).toBeInTheDocument();
+    // MH-249: the reservations page sits in the Manage dropdown
+    expect(screen.queryByText("Manage reservations")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Manage" })).toBeInTheDocument();
     expect(screen.queryByText("Book a table")).not.toBeInTheDocument();
     expect(screen.queryByText("My bookings")).not.toBeInTheDocument();
@@ -172,7 +173,7 @@ describe("Navbar", () => {
       openMobileMenu();
 
       const manage = screen.getByRole("group", { name: "Manage" });
-      expect(linkNames(manage)).toEqual(["Manage slots", "Manage menus"]);
+      expect(linkNames(manage)).toEqual(["Manage slots", "Manage menus", "Manage reservations"]);
 
       const account = screen.getByRole("group", { name: "My account" });
       expect(linkNames(account)).toEqual(["Hut Mail"]);
@@ -203,11 +204,12 @@ describe("Navbar", () => {
   });
 
   describe("Manage dropdown (MH-238)", () => {
-    it.each(["EMPLOYEE", "WARDEN"] as const)("holds Manage slots and Manage menus for %s", (type) => {
+    it.each(["EMPLOYEE", "WARDEN"] as const)("holds Manage slots, Manage menus and Manage reservations for %s", (type) => {
       renderNavbarAs(fakeUser(type));
       // the setup pages are not in the top bar until the dropdown is opened
       expect(screen.queryByText("Manage slots")).not.toBeInTheDocument();
       expect(screen.queryByText("Manage menus")).not.toBeInTheDocument();
+      expect(screen.queryByText("Manage reservations")).not.toBeInTheDocument();
 
       const manageButton = screen.getByRole("button", { name: "Manage" });
       expect(manageButton).toHaveAttribute("aria-haspopup", "true");
@@ -216,9 +218,10 @@ describe("Navbar", () => {
       fireEvent.click(manageButton);
       expect(manageButton).toHaveAttribute("aria-expanded", "true");
       const items = within(screen.getByRole("menu", { name: "Manage" })).getAllByRole("menuitem");
-      expect(items.map((item) => item.textContent)).toEqual(["Manage slots", "Manage menus"]);
+      expect(items.map((item) => item.textContent)).toEqual(["Manage slots", "Manage menus", "Manage reservations"]);
       expect(items[0]).toHaveAttribute("href", "/employee/slots");
       expect(items[1]).toHaveAttribute("href", "/employee/menus");
+      expect(items[2]).toHaveAttribute("href", "/employee/reservations");
     });
 
     it.each([null, "HIKER"] as const)("is not shown to %s", (type) => {
@@ -226,7 +229,7 @@ describe("Navbar", () => {
       expect(screen.queryByRole("button", { name: "Manage" })).not.toBeInTheDocument();
     });
 
-    it.each(["/employee/slots", "/employee/menus"])("looks active on %s", (path) => {
+    it.each(["/employee/slots", "/employee/menus", "/employee/reservations"])("looks active on %s", (path) => {
       renderNavbarAs(fakeUser("EMPLOYEE"), path);
       const manageButton = screen.getByRole("button", { name: "Manage" });
       expect(manageButton.className).toContain("font-semibold");
@@ -237,7 +240,7 @@ describe("Navbar", () => {
     });
 
     it("does not look active on a page in the top bar", () => {
-      renderNavbarAs(fakeUser("EMPLOYEE"), "/employee/reservations");
+      renderNavbarAs(fakeUser("EMPLOYEE"), "/employee/hikes");
       const manageButton = screen.getByRole("button", { name: "Manage" });
       expect(manageButton.className).not.toContain("font-semibold");
       expect(manageButton.className).toContain("after:scale-x-0");
