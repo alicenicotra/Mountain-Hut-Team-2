@@ -11,6 +11,8 @@ import { joinWaitingList, listMyWaitingList, withdrawWaitingList } from "#src/wa
 import { createBooking } from "#src/booking/services/booking";
 import { cancelBooking } from "#src/booking/services/cancel-booking";
 import { changeBooking } from "#src/booking/services/change-booking";
+import { registerOfferHandler, type CommittedOffer } from "#src/waiting-list/offer-events";
+import { createWaitingListScheduler } from "#src/waiting-list/offer-scheduler";
 import { getAvailability } from "#src/booking/services/availability";
 
 const now = new Date("2099-01-01T08:00:00Z");
@@ -251,5 +253,113 @@ describe("waiting-list offer engine and capacity", () => {
     await f.db.insert(reservationsTable).values({ userId: f.users[0].id, slotId: f.slot.id, tableId: f.table.id, partySize: 4 });
     await expect(joinWaitingList(request)).resolves.toMatchObject({ status: "WAITING" });
     await expect(joinWaitingList(request)).rejects.toMatchObject({ statusCode: 409 });
+  });
+});
+
+describe("MH-266 committed offers", () => {
+  it("removes orphaned requests without publishing if a legacy database lacks the slot", async ({ onTestFinished }) => {
+    const f = await fixture();
+    const client = testDb.instance!.client;
+    await client.execute("PRAGMA foreign_keys = OFF");
+    try {
+      await f.db.insert(waitingListTable).values({
+        userId: f.users[0].id, slotId: 9999, partySize: 1, createdAt: now.toISOString(),
+      });
+    } finally {
+      await client.execute("PRAGMA foreign_keys = ON");
+    }
+    const consume = vi.fn().mockResolvedValue(undefined);
+    onTestFinished(registerOfferHandler(consume));
+    await expect(processWaitingListSlot(9999, now)).resolves.toEqual([]);
+    expect(await f.db.select().from(waitingListTable)).toEqual([]);
+    expect(consume).not.toHaveBeenCalled();
+  });
+
+  it("publishes only committed holds and never replays them on a later tick", async ({ onTestFinished }) => {
+    const f = await fixture();
+    const entry = await f.queue(0, 4);
+    const observed: Array<[CommittedOffer, string | undefined]> = [];
+    onTestFinished(registerOfferHandler(async (offer) => {
+      observed.push([offer, (await f.entries())[0]?.status]);
+    }));
+    const scheduler = createWaitingListScheduler({ log: { error: vi.fn() } });
+    await scheduler.runOnce();
+    await scheduler.runOnce();
+    expect(observed).toEqual([[{
+      entryId: entry.id, slotId: f.slot.id, expiresAt: (await f.entries())[0].offerExpiresAt,
+    }, "OFFERED"]]);
+  });
+
+  it("discards tentative offers on a failed booking, then publishes on a successful retry", async ({ onTestFinished }) => {
+    const f = await fixture();
+    const entry = await f.queue(0, 3);
+    const consume = vi.fn().mockResolvedValue(undefined);
+    onTestFinished(registerOfferHandler(consume));
+    const input = { userId: f.users[1].id, slotId: f.slot.id };
+    await expect(createBooking({ ...input, partySize: 2 })).rejects.toMatchObject({ statusCode: 409 });
+    expect(consume).not.toHaveBeenCalled();
+    expect(await f.entries()).toMatchObject([{ status: "WAITING" }]);
+    await createBooking({ ...input, partySize: 1 });
+    expect(consume).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ entryId: entry.id }));
+  });
+
+  it("isolates consumer failures and preserves later offers and committed holds", async ({ onTestFinished }) => {
+    const f = await fixture();
+    await f.queue(0, 2);
+    const next = await f.queue(1, 2);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => { log.mockRestore(); });
+    const consume = vi.fn().mockRejectedValueOnce(new Error("delivery unavailable")).mockResolvedValue(undefined);
+    onTestFinished(registerOfferHandler(consume));
+    await expect(processWaitingListSlot(f.slot.id, now)).resolves.toHaveLength(2);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(consume).toHaveBeenLastCalledWith(expect.objectContaining({ entryId: next.id }));
+    expect((await f.entries()).map(e => e.status)).toEqual(["OFFERED", "OFFERED"]);
+  });
+
+  it("prevents duplicate registration and protects a replacement consumer from stale cleanup", async ({ onTestFinished }) => {
+    const f = await fixture();
+    await f.queue(0, 4);
+    const consume = vi.fn().mockResolvedValue(undefined);
+    const remove = registerOfferHandler(consume);
+    onTestFinished(remove);
+    expect(() => registerOfferHandler(vi.fn())).toThrow(/already registered/);
+    remove();
+    onTestFinished(registerOfferHandler(consume));
+    remove();
+    await processWaitingLists(now);
+    expect(consume).toHaveBeenCalledTimes(1);
+  });
+
+  it("publishes offers for both slots when a booking moves", async ({ onTestFinished }) => {
+    const f = await fixture();
+    const booking = await createBooking({ userId: f.users[0].id, slotId: f.slot.id, partySize: 4 });
+    const original = await f.queue(1, 4);
+    const [target] = await f.db.insert(timeSlotTable).values({ date, from: "19:00", to: "20:00" }).returning();
+    await f.db.insert(tableAvailabilityTable).values({ slotId: target.id, tableId: f.table.id });
+    const [other] = await f.db.insert(waitingListTable).values({
+      userId: f.users[2].id, slotId: target.id, partySize: 2, createdAt: new Date().toISOString(),
+    }).returning();
+    const consume = vi.fn().mockResolvedValue(undefined);
+    onTestFinished(registerOfferHandler(consume));
+    await changeBooking({ userId: f.users[0].id, bookingId: booking.reservations[0].reservationId,
+      slotId: target.id, partySize: 2 });
+    expect(consume).toHaveBeenCalledTimes(2);
+    expect(consume).toHaveBeenCalledWith(expect.objectContaining({ slotId: target.id, entryId: other.id }));
+    expect(consume).toHaveBeenCalledWith(expect.objectContaining({ slotId: f.slot.id, entryId: original.id }));
+  });
+
+  it("publishes on join and expiry, but never during slot cleanup", async ({ onTestFinished }) => {
+    const f = await fixture();
+    const first = await f.queue(0, 4);
+    const consume = vi.fn().mockResolvedValue(undefined);
+    onTestFinished(registerOfferHandler(consume));
+    const next = await joinWaitingList({ userId: f.users[1].id, slotId: f.slot.id, partySize: 2 });
+    expect(consume).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ entryId: first.id }));
+    await processWaitingLists(new Date(consume.mock.calls[0][0].expiresAt));
+    expect(consume).toHaveBeenLastCalledWith(expect.objectContaining({ entryId: next.id }));
+    await processWaitingLists(new Date("2099-01-02T11:00:00Z"));
+    expect(consume).toHaveBeenCalledTimes(2);
+    expect(await f.entries()).toEqual([]);
   });
 });

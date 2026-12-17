@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { cancelBooking } from "#src/booking/services/cancel-booking";
 import { db } from "#src/db/database";
-import { reconcileWaitingListSlot } from "#src/waiting-list/offer-engine";
+import { reconcileWaitingListSlot } from "#src/waiting-list/offer-reconciliation";
 
-vi.mock("#src/waiting-list/offer-engine", () => ({
+vi.mock("#src/waiting-list/offer-reconciliation", () => ({
   reconcileWaitingListSlot: vi.fn().mockResolvedValue([]),
 }));
 

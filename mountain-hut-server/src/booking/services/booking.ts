@@ -1,14 +1,13 @@
 import { AllergenRepository } from "#src/menus/allergens/allergen-repository";
 import { AppError } from "#src/shared/errors";
 import { findBookingUser, findBookingSlot, findActiveBooking, reservationSeatProjection } from "../repositories/booking-repository.ts";
-import { db } from "../../db/database.ts";
 import {
   reservationsTable,
   reservationAllergensTable,
 } from "../../db/schema.ts";
 import { allocateTables } from "../rules/allocation.ts";
 import { findWaitingListRequest, loadWaitingListFreeTables } from "../../waiting-list/waiting-list-capacity.ts";
-import { reconcileWaitingListSlot } from "../../waiting-list/offer-engine.ts";
+import { withOfferTransaction } from "../../waiting-list/offer-engine.ts";
 import { hutSlotStartMs, isSlotBookable } from "../rules/booking-rules.ts";
 
 export interface CreateBookingInput {
@@ -28,8 +27,8 @@ export async function createBooking(input: CreateBookingInput) {
   const { userId, slotId, partySize, allowStaffLateBooking = false } = input;
 
   // Ensure the read/check/write sequence is contained in one transaction.
-  return db.transaction(
-    async (tx) => {
+  return withOfferTransaction(
+    async (tx, reconcile) => {
       const user = await findBookingUser(tx, userId);
       if (!user) throw new BookingError(404, "User not found");
 
@@ -76,7 +75,7 @@ export async function createBooking(input: CreateBookingInput) {
       }
 
       const now = new Date();
-      await reconcileWaitingListSlot(tx, slotId, now);
+      await reconcile(slotId, now);
       const waitingRequest = await findWaitingListRequest(tx, userId, slotId);
       if (waitingRequest) {
         const message = waitingRequest.status === "OFFERED"
@@ -144,6 +143,5 @@ export async function createBooking(input: CreateBookingInput) {
         })),
       };
     },
-    { behavior: "immediate" },
   );
 }
