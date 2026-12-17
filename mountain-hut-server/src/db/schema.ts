@@ -395,6 +395,7 @@ export const waitingListTable = sqliteTable("waiting_list", {
   createdAt: text("created_at").notNull(),
   status: text().notNull().$type<WaitingListStatus>().default("WAITING"),
   offerExpiresAt: text("offer_expires_at"),
+  offerEmailSentAt: text("offer_email_sent_at"),
   allocation: text({ mode: "json" }).$type<Array<{ tableId: number; seats: number }>>()
     .notNull().default(sql`'[]'`),
 }, (t) => [
@@ -402,7 +403,7 @@ export const waitingListTable = sqliteTable("waiting_list", {
   check("waiting_list_party_size_check", sql`${t.partySize} BETWEEN 1 AND 1000`),
   check("waiting_list_status_check", sql`${t.status} IN ('WAITING', 'OFFERED')`),
   check("waiting_list_offer_state_check", sql`
-    (${t.status} = 'WAITING' AND ${t.offerExpiresAt} IS NULL)
+    (${t.status} = 'WAITING' AND ${t.offerExpiresAt} IS NULL AND ${t.offerEmailSentAt} IS NULL)
     OR (${t.status} = 'OFFERED' AND ${t.offerExpiresAt} IS NOT NULL)
   `),
 ]);

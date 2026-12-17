@@ -1,9 +1,20 @@
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "../db/database.ts";
-import { timeSlotTable, waitingListTable } from "../db/schema.ts";
+import {
+  reservationAllergensTable,
+  reservationsTable,
+  timeSlotTable,
+  waitingListTable,
+} from "../db/schema.ts";
 import { findWaitingListRequest, loadWaitingListFreeTables } from "./waiting-list-capacity.ts";
 import { reconcileWaitingListSlot } from "./offer-engine.ts";
-import { findActiveBooking, findBookingSlot, findBookingUser, loadConfiguredTables } from "../booking/repositories/booking-repository.ts";
+import {
+  findActiveBooking,
+  findBookingSlot,
+  findBookingUser,
+  loadConfiguredTables,
+  reservationSeatProjection,
+} from "../booking/repositories/booking-repository.ts";
 import { allocateTables } from "../booking/rules/allocation.ts";
 import { calculateFreeTables } from "../booking/rules/free-tables.ts";
 import { hutSlotStartMs, isSlotBookable } from "../booking/rules/booking-rules.ts";
@@ -127,4 +138,183 @@ export async function withdrawWaitingList(userId: number, entryId: number) {
     await reconcileWaitingListSlot(tx, entry.slotId);
     return { id: entry.id, status: "WITHDRAWN" as const };
   }, { behavior: "immediate" });
+}
+
+export async function acceptWaitingListOffer(
+  userId: number,
+  entryId: number,
+  now = new Date(),
+) {
+  const result = await db.transaction(async (tx) => {
+    const user = await findBookingUser(tx, userId);
+    if (!user) throw new WaitingListError(404, "User not found");
+    if (user.type !== "HIKER") {
+      throw new WaitingListError(403, "Only hikers can accept waiting list offers");
+    }
+
+    const [entry] = await tx
+      .select()
+      .from(waitingListTable)
+      .where(
+        and(
+          eq(waitingListTable.id, entryId),
+          eq(waitingListTable.userId, userId),
+        ),
+      )
+      .limit(1);
+    if (!entry) {
+      throw new WaitingListError(404, "Waiting list offer not found");
+    }
+    if (entry.status !== "OFFERED") {
+      throw new WaitingListError(409, "Waiting list request has no active offer");
+    }
+
+    const slot = await findBookingSlot(tx, entry.slotId);
+    if (!slot) throw new WaitingListError(404, "Time slot not found");
+    const isExpired =
+      entry.offerExpiresAt === null ||
+      entry.offerExpiresAt <= now.toISOString() ||
+      hutSlotStartMs(slot.date, slot.from) <= now.getTime();
+    if (isExpired) {
+      await reconcileWaitingListSlot(tx, entry.slotId, now);
+      return { error: new WaitingListError(409, "Waiting list offer has expired") };
+    }
+    if (await findActiveBooking(tx, userId, entry.slotId)) {
+      throw new WaitingListError(409, "You already have a booking for this time slot");
+    }
+
+    const configured = await loadConfiguredTables(tx, entry.slotId);
+    const freeTables = await loadWaitingListFreeTables(tx, entry.slotId, now);
+    const ownHoldByTable = new Map<number, number>();
+    for (const assignment of entry.allocation) {
+      ownHoldByTable.set(
+        assignment.tableId,
+        (ownHoldByTable.get(assignment.tableId) ?? 0) + assignment.seats,
+      );
+    }
+    const validAllocation = entry.allocation.length > 0 &&
+      ownHoldByTable.size === entry.allocation.length &&
+      entry.allocation.every((assignment) => {
+        const table = configured.find(({ tableId }) => tableId === assignment.tableId);
+        const freeTable = freeTables.find(({ tableId }) => tableId === assignment.tableId);
+        const freeSeats = Math.min(
+          table?.seats ?? 0,
+          (freeTable?.freeSeats ?? 0) +
+            (ownHoldByTable.get(assignment.tableId) ?? 0),
+        );
+        return table !== undefined &&
+          Number.isSafeInteger(assignment.seats) &&
+          assignment.seats > 0 &&
+          assignment.seats <= freeSeats;
+      }) &&
+      entry.allocation.reduce((sum, assignment) => sum + assignment.seats, 0) ===
+        entry.partySize;
+    if (!validAllocation) {
+      throw new WaitingListError(409, "The held seats are no longer available");
+    }
+
+    const allergens = await AllergenRepository.findByIds(entry.allergenIds, tx);
+    if (allergens.length !== entry.allergenIds.length) {
+      throw new WaitingListError(409, "One or more requested allergens are no longer available");
+    }
+
+    const created = await tx
+      .insert(reservationsTable)
+      .values(
+        entry.allocation.map(({ tableId, seats }) => ({
+          userId,
+          slotId: entry.slotId,
+          tableId,
+          partySize: seats,
+          status: "PLACED" as const,
+          description: entry.description,
+        })),
+      )
+      .returning(reservationSeatProjection);
+    if (entry.allergenIds.length > 0) {
+      await tx.insert(reservationAllergensTable).values(
+        created.flatMap(({ id }) =>
+          entry.allergenIds.map((allergenId) => ({
+            reservationId: id,
+            allergenId,
+          })),
+        ),
+      );
+    }
+    await tx
+      .delete(waitingListTable)
+      .where(eq(waitingListTable.id, entry.id));
+
+    return {
+      booking: {
+        status: "PLACED" as const,
+        userId,
+        slotId: entry.slotId,
+        date: slot.date,
+        from: slot.from,
+        to: slot.to,
+        partySize: entry.partySize,
+        description: entry.description,
+        allergenIds: entry.allergenIds,
+        allergens,
+        reservations: created.map(({ id, tableId, seats }) => ({
+          reservationId: id,
+          tableId,
+          seats,
+        })),
+      },
+    };
+  }, { behavior: "immediate" });
+
+  if ("error" in result) throw result.error;
+  return result.booking;
+}
+
+export async function declineWaitingListOffer(
+  userId: number,
+  entryId: number,
+  now = new Date(),
+) {
+  return db.transaction(async (tx) => {
+    const user = await findBookingUser(tx, userId);
+    if (!user) throw new WaitingListError(404, "User not found");
+    if (user.type !== "HIKER") {
+      throw new WaitingListError(403, "Only hikers can decline waiting list offers");
+    }
+
+    const [entry] = await tx
+      .select()
+      .from(waitingListTable)
+      .where(
+        and(
+          eq(waitingListTable.id, entryId),
+          eq(waitingListTable.userId, userId),
+        ),
+      )
+      .limit(1);
+    if (!entry) {
+      throw new WaitingListError(404, "Waiting list offer not found");
+    }
+    if (entry.status !== "OFFERED") {
+      throw new WaitingListError(409, "Waiting list request has no active offer");
+    }
+
+    const slot = await findBookingSlot(tx, entry.slotId);
+    if (!slot) throw new WaitingListError(404, "Time slot not found");
+    if (
+      entry.offerExpiresAt === null ||
+      entry.offerExpiresAt <= now.toISOString() ||
+      hutSlotStartMs(slot.date, slot.from) <= now.getTime()
+    ) {
+      await reconcileWaitingListSlot(tx, entry.slotId, now);
+      return { error: new WaitingListError(409, "Waiting list offer has expired") };
+    }
+
+    await tx.delete(waitingListTable).where(eq(waitingListTable.id, entry.id));
+    await reconcileWaitingListSlot(tx, entry.slotId, now);
+    return { id: entry.id, status: "DECLINED" as const };
+  }, { behavior: "immediate" }).then((result) => {
+    if ("error" in result) throw result.error;
+    return result;
+  });
 }

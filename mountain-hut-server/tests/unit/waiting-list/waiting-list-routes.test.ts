@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("#src/waiting-list/waiting-list-service", async () => {
   const { AppError } = await import("#src/shared/errors");
   return {
+    acceptWaitingListOffer: vi.fn(),
+    declineWaitingListOffer: vi.fn(),
     joinWaitingList: vi.fn(),
     listMyWaitingList: vi.fn(),
     withdrawWaitingList: vi.fn(),
@@ -12,8 +14,17 @@ vi.mock("#src/waiting-list/waiting-list-service", async () => {
 });
 
 import { waitingListRoutes } from "#src/waiting-list/waiting-list-routes";
-import { joinWaitingList, listMyWaitingList, withdrawWaitingList, WaitingListError } from "#src/waiting-list/waiting-list-service";
+import {
+  acceptWaitingListOffer,
+  declineWaitingListOffer,
+  joinWaitingList,
+  listMyWaitingList,
+  withdrawWaitingList,
+  WaitingListError,
+} from "#src/waiting-list/waiting-list-service";
 
+const accept = vi.mocked(acceptWaitingListOffer);
+const decline = vi.mocked(declineWaitingListOffer);
 const join = vi.mocked(joinWaitingList);
 const list = vi.mocked(listMyWaitingList);
 const withdraw = vi.mocked(withdrawWaitingList);
@@ -140,5 +151,73 @@ describe("waiting-list HTTP contract", () => {
     const response = await app.inject({ method: "DELETE", url: `${url}/1`, headers: hiker });
     expect(response.statusCode).toBe(404);
     expect(response.json()).toEqual({ error: "Waiting list request not found" });
+  });
+
+  it.each(["accept", "decline"])("requires a hiker to %s an offer", async (action) => {
+    const response = await app.inject({
+      method: "POST",
+      url: `${url}/1/${action}`,
+      headers: { "x-test-role": "EMPLOYEE" },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(accept).not.toHaveBeenCalled();
+    expect(decline).not.toHaveBeenCalled();
+  });
+
+  it.each(["accept", "decline"])("rejects malformed IDs for %s", async (action) => {
+    const response = await app.inject({
+      method: "POST",
+      url: `${url}/9007199254740992/${action}`,
+      headers: hiker,
+    });
+    expect(response.statusCode).toBe(400);
+    expect(accept).not.toHaveBeenCalled();
+    expect(decline).not.toHaveBeenCalled();
+  });
+
+  it("accepts and declines offers for the authenticated hiker", async () => {
+    accept.mockResolvedValue({
+      status: "PLACED",
+      userId: 7,
+      slotId: 5,
+      date: "2099-01-02",
+      from: "12:00",
+      to: "13:00",
+      partySize: 3,
+      description: null,
+      allergenIds: [],
+      allergens: [],
+      reservations: [{ reservationId: 11, tableId: 2, seats: 3 }],
+    });
+    decline.mockResolvedValue({ id: 1, status: "DECLINED" });
+
+    const accepted = await app.inject({
+      method: "POST",
+      url: `${url}/11/accept`,
+      headers: hiker,
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json()).toMatchObject({ status: "PLACED", userId: 7 });
+    expect(accept).toHaveBeenCalledWith(7, 11);
+
+    const declined = await app.inject({
+      method: "POST",
+      url: `${url}/1/decline`,
+      headers: hiker,
+    });
+    expect(declined.statusCode).toBe(200);
+    expect(declined.json()).toEqual({ id: 1, status: "DECLINED" });
+    expect(decline).toHaveBeenCalledWith(7, 1);
+  });
+
+  it("returns offer conflicts from the service", async () => {
+    accept.mockRejectedValue(new WaitingListError(409, "Waiting list offer has expired"));
+    const response = await app.inject({
+      method: "POST",
+      url: `${url}/1/accept`,
+      headers: hiker,
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: "Waiting list offer has expired" });
   });
 });

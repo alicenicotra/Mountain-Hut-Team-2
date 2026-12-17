@@ -7,7 +7,12 @@ import { createIsolatedTestDatabase, resetTestDatabase } from "../../test-databa
 const testDb = vi.hoisted(() => ({ instance: null as ReturnType<typeof createIsolatedTestDatabase> | null }));
 vi.mock("#src/db/database", () => ({ get db() { return testDb.instance!.db; } }));
 import { processWaitingListSlot, processWaitingLists } from "#src/waiting-list/offer-engine";
-import { joinWaitingList, listMyWaitingList, withdrawWaitingList } from "#src/waiting-list/waiting-list-service";
+import {
+  acceptWaitingListOffer,
+  joinWaitingList,
+  listMyWaitingList,
+  withdrawWaitingList,
+} from "#src/waiting-list/waiting-list-service";
 import { createBooking } from "#src/booking/services/booking";
 import { cancelBooking } from "#src/booking/services/cancel-booking";
 import { changeBooking } from "#src/booking/services/change-booking";
@@ -38,6 +43,10 @@ async function fixture() {
 }
 
 import { loadActiveOfferHolds } from "#src/waiting-list/waiting-list-capacity";
+import {
+  deliverPendingWaitingListOfferEmails,
+  OFFER_EMAIL_RETRY_DELAY_MS,
+} from "#src/waiting-list/offer-notification";
 
 describe("waiting-list offer engine and capacity", () => {
   it("returns no active holds when no slots are requested", async () => {
@@ -235,6 +244,95 @@ describe("waiting-list offer engine and capacity", () => {
     const holds = (await f.entries()).filter((e) => e.status === "OFFERED").flatMap((e) => e.allocation);
     expect(holds.reduce((total, hold) => total + hold.seats, 0)).toBe(4);
   });
+
+  it("emails each active offer once and records successful delivery", async () => {
+    const f = await fixture();
+    const entry = await f.queue(0, 4);
+    await processWaitingListSlot(f.slot.id, now);
+    const sendEmail = vi.fn().mockResolvedValue(undefined);
+    const options = {
+      retryAt: new Map<number, number>(),
+      log: { error: vi.fn() },
+      now: () => now,
+      sendEmail,
+    };
+
+    await deliverPendingWaitingListOfferEmails(options);
+    expect(sendEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "test1@example.com",
+        subject: expect.stringContaining("waiting list"),
+        text: expect.stringContaining("4 people"),
+      }),
+    );
+    const offered = (await f.entries()).find(({ id }) => id === entry.id)!;
+    expect(offered.offerEmailSentAt).toBe(now.toISOString());
+
+    await deliverPendingWaitingListOfferEmails(options);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a failed offer email after the retry delay", async () => {
+    const f = await fixture();
+    const entry = await f.queue(0, 4);
+    await processWaitingListSlot(f.slot.id, now);
+    const sendEmail = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("mail service unavailable"))
+      .mockResolvedValue(undefined);
+    const retryAt = new Map<number, number>();
+    const log = { error: vi.fn() };
+
+    await deliverPendingWaitingListOfferEmails({
+      retryAt,
+      log,
+      now: () => now,
+      sendEmail,
+    });
+    expect(log.error).toHaveBeenCalledOnce();
+    expect(retryAt.get(entry.id)).toBe(now.getTime() + OFFER_EMAIL_RETRY_DELAY_MS);
+
+    await deliverPendingWaitingListOfferEmails({
+      retryAt,
+      log,
+      now: () => new Date(now.getTime() + OFFER_EMAIL_RETRY_DELAY_MS - 1),
+      sendEmail,
+    });
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+
+    const retryTime = new Date(now.getTime() + OFFER_EMAIL_RETRY_DELAY_MS);
+    await deliverPendingWaitingListOfferEmails({
+      retryAt,
+      log,
+      now: () => retryTime,
+      sendEmail,
+    });
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+    expect((await f.entries()).find(({ id }) => id === entry.id)?.offerEmailSentAt)
+      .toBe(retryTime.toISOString());
+  });
+
+  it("rejects an offered allocation that duplicates a table", async () => {
+    const f = await fixture();
+    const entry = await f.queue(0, 4);
+    await processWaitingListSlot(f.slot.id, now);
+    await f.db
+      .update(waitingListTable)
+      .set({
+        allocation: [
+          { tableId: f.table.id, seats: 2 },
+          { tableId: f.table.id, seats: 2 },
+        ],
+      })
+      .where(eq(waitingListTable.id, entry.id));
+
+    await expect(
+      acceptWaitingListOffer(f.users[0].id, entry.id, now),
+    ).rejects.toMatchObject({ statusCode: 409 });
+    expect(await f.db.select().from(reservationsTable)).toEqual([]);
+    expect((await f.entries())[0].status).toBe("OFFERED");
+  });
+
   it("offers released seats after a party shrinks and prevents reclaiming the hold", async () => {
     const f = await fixture();
     const booking = await createBooking({ userId: f.users[0].id, slotId: f.slot.id, partySize: 4 });

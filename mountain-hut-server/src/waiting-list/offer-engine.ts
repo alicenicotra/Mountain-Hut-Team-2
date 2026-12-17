@@ -33,6 +33,7 @@ export async function reconcileWaitingListSlot(tx: DbExecutor, slotId: number, n
   for (const offer of offers) {
     await tx.update(waitingListTable).set({
       status: "OFFERED", offerExpiresAt: offer.expiresAt,
+      offerEmailSentAt: null,
       allocation: offer.allocation.map(({ tableId, seats }) => ({ tableId, seats })),
     }).where(and(eq(waitingListTable.id, offer.entryId), eq(waitingListTable.status, "WAITING")));
   }
