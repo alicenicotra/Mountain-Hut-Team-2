@@ -30,12 +30,16 @@ describe("cancelBooking (Unit Tests)", () => {
   let mockUpdateSet: ReturnType<typeof vi.fn>;
   let mockUpdateWhere: ReturnType<typeof vi.fn>;
 
-  function setupTransactionMocks(userResult: any[], reservationResult: any[]) {
+  function setupTransactionMocks(
+    userResult: any[],
+    reservationResult: any[],
+    slotResult: any[] = [validSlot],
+  ) {
     const mockLimit = vi
       .fn()
       .mockResolvedValueOnce(userResult) // 1st query: usersTable
       .mockResolvedValueOnce(reservationResult) // 2nd query: selected reservation
-      .mockResolvedValueOnce([validSlot]); // 4th query: time slot
+      .mockResolvedValueOnce(slotResult); // 4th query: time slot
 
     mockUpdateWhere = vi.fn().mockResolvedValue(undefined);
     mockUpdateSet = vi.fn().mockReturnValue({ where: mockUpdateWhere });
@@ -133,6 +137,17 @@ describe("cancelBooking (Unit Tests)", () => {
     ).rejects.toMatchObject({
       statusCode: 409,
       message: "Only placed bookings may be canceled",
+    });
+  });
+
+  it("throws 404 if the booking's time slot no longer exists", async () => {
+    setupTransactionMocks([validUser], [validReservation], []);
+
+    await expect(
+      cancelBooking({ bookingId: 100, userId: 1 }),
+    ).rejects.toMatchObject({
+      statusCode: 404,
+      message: "Time slot not found",
     });
   });
 });

@@ -604,8 +604,12 @@ paths:
       tags: [Bookings]
       summary: Cancel a booking
       description: |
-        Roles: `HIKER`. Cancels a booking before the slot starts. All table
-        reservations for this booking are set to `CANCELED`, releasing the seats.
+        Roles: `HIKER`, `WARDEN` (not `EMPLOYEE`). Hikers can cancel only their
+        own bookings at any time. Wardens can cancel any placed booking before
+        its slot starts. All table reservations are set to `CANCELED`, releasing
+        the seats. Wardens may provide a reason of up to 500 characters; the
+        hiker is notified. Hikers retain the original `{id, status}` response;
+        wardens receive the updated staff booking item with `tables: []`.
       operationId: cancelBooking
       security:
         - sessionCookie: []
@@ -617,13 +621,21 @@ paths:
           schema:
             type: integer
             minimum: 1
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelBookingRequest"
       responses:
         "200":
-          description: Booking canceled
+          description: Booking canceled; response shape depends on caller role
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CanceledBooking"
+                oneOf:
+                  - $ref: "#/components/schemas/CanceledBooking"
+                  - $ref: "#/components/schemas/StaffBookingListItem"
         "400":
           description: Invalid booking id
           content:
@@ -641,7 +653,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: The booking is not `PLACED` or the time slot has already started
+          description: The booking is not `PLACED` or, for a warden, the time slot has already started
           content:
             application/json:
               schema:
@@ -1574,6 +1586,66 @@ components:
         status:
           type: string
           enum: [CANCELED]
+
+    CancelBookingRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+
+    StaffBookingListItem:
+      type: object
+      required: [bookingId, status, partySize, description, allergens, date, slot, hiker, tables]
+      properties:
+        bookingId:
+          type: integer
+        status:
+          type: string
+          enum: [PLACED, FULFILLED, CANCELED]
+        partySize:
+          type: integer
+        description:
+          type: string
+          nullable: true
+        allergens:
+          type: array
+          items:
+            $ref: "#/components/schemas/Allergen"
+        date:
+          $ref: "#/components/schemas/Date"
+        slot:
+          type: object
+          required: [id, from, to]
+          properties:
+            id:
+              type: integer
+            from:
+              $ref: "#/components/schemas/Time"
+            to:
+              $ref: "#/components/schemas/Time"
+        hiker:
+          type: object
+          required: [id, name, surname, phoneNumber, email]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            surname:
+              type: string
+              nullable: true
+            phoneNumber:
+              type: string
+              nullable: true
+            email:
+              type: string
+              nullable: true
+        tables:
+          type: array
+          items:
+            $ref: "#/components/schemas/Table"
 
     MyBooking:
       type: object

@@ -150,3 +150,13 @@ export interface ReservationNotification {
     status: "PLACED" | "FULFILLED" | "CANCELED";
   };
 }
+
+// --- DELETE /api/v1/bookings/:id as WARDEN (story MH-15) ---
+// The backend (MH-242) is not merged yet: this is the contract the UI expects.
+// Only the warden cancels (course issue #60). The reason is optional and goes to the hiker;
+// the answer is the updated booking, like one item of the staff list
+export const CANCEL_REASON_MAX_LENGTH = 500;
+
+export interface CancelStaffBookingRequest {
+  reason?: string;
+}
