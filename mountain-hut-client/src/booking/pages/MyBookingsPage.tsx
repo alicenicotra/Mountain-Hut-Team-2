@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { cancelBooking, getMyBookings } from "../api/bookings-api.ts";
 import { getTables } from "../../slots/api/slots-api.ts";
@@ -12,7 +12,9 @@ import { useMyWaitingList } from "../hooks/useMyWaitingList.ts";
 import { isLiveOffer } from "../rules/waiting-list-rules.ts";
 import type { WaitingListEntry } from "../types/waiting-list.ts";
 import { CHANGE_WINDOW_MS, changeBlockReason, isPast, slotStartMs } from "../rules/booking-rules.ts";
-import type { MyBooking } from "../types/booking.ts";
+import type { MyBooking, ReservationNotification } from "../types/booking.ts";
+import { useNotifications } from "../notifications/useNotifications.ts";
+import { changeValue, fieldLabel } from "../notifications/describe-notification.ts";
 import type { Table } from "../../slots/types/slot.ts";
 import Notice from "../../shared/components/Notice.tsx";
 import { formatDay, parseDate } from "../../shared/utils/date.ts";
@@ -68,9 +70,29 @@ function tabFromUrl(value: string | null): TabId | null {
 const emptyPanel =
   "rounded-xl border-2 border-dashed border-stone-300 bg-stone-50/60 px-4 py-8 text-center text-base text-stone-500";
 
+// a booking is in Upcoming until its slot starts, then (or once canceled) in Past
+function tabOf(b: MyBooking): TabId {
+  return b.status === "PLACED" && !isPast(b) ? "upcoming" : "past";
+}
+
+// MH-245: notifications belong to a booking by its id (or one of its table reservations)
+function notificationsFor(b: MyBooking, byReservation: Map<number, ReservationNotification[]>) {
+  const ids = new Set([b.id, ...b.reservations.map((r) => r.reservationId)]);
+  return [...ids].flatMap((id) => byReservation.get(id) ?? []);
+}
+
+// which booking lines to highlight for a set of changes
+function changedFields(list: ReservationNotification[]) {
+  const labels = new Set(list.flatMap((n) => n.changes.map((c) => fieldLabel(c.field))));
+  return { slot: labels.has("Time slot") || labels.has("Date"), party: labels.has("Party size"), table: labels.has("Table") };
+}
+
+const highlightLine = "rounded-md bg-amber-50 ring-1 ring-amber-200 px-1.5 -mx-1.5";
+
 interface Loaded {
   bookings: MyBooking[];
   tableCodes: Map<number, string>;
+  reloadKey: number; // the load it comes from
 }
 
 export default function MyBookingsPage() {
@@ -84,6 +106,12 @@ export default function MyBookingsPage() {
   const waiting = useMyWaitingList(); // MH-269
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState<TabId | null>(() => tabFromUrl(searchParams.get("tab"))); // null: not chosen yet
+  const { unreadByReservation, markRead } = useNotifications();
+  // MH-245: changes seen on this page stay highlighted until the hiker leaves,
+  // even though they are marked as read right away (so the badge goes down)
+  const [seenChanges, setSeenChanges] = useState<ReservationNotification[]>([]);
+  // changes the list was already loaded again for
+  const [reloadedFor, setReloadedFor] = useState<ReadonlySet<number>>(new Set());
 
   useEffect(() => {
     let ignore = false;
@@ -98,6 +126,7 @@ export default function MyBookingsPage() {
         setData({
           bookings,
           tableCodes: new Map(tables.map((t) => [t.id, t.code])),
+          reloadKey,
         });
       })
       .catch((err: Error) => {
@@ -147,11 +176,11 @@ export default function MyBookingsPage() {
   }
 
   const upcoming = (data?.bookings ?? [])
-    .filter((b) => b.status === "PLACED" && !isPast(b))
+    .filter((b) => tabOf(b) === "upcoming")
     .sort((a, b) => `${a.date} ${a.from}`.localeCompare(`${b.date} ${b.from}`));
 
   const past = (data?.bookings ?? [])
-    .filter((b) => !(b.status === "PLACED" && !isPast(b)))
+    .filter((b) => tabOf(b) === "past")
     .sort((a, b) => `${b.date} ${b.from}`.localeCompare(`${a.date} ${a.from}`));
 
   const tableLabel = (tableId: number) => data?.tableCodes.get(tableId) ?? `#${tableId}`;
@@ -174,17 +203,59 @@ export default function MyBookingsPage() {
   const activeTab = tab ?? "upcoming";
   const currentTab = TABS.find((t) => t.id === activeTab)!;
 
+  const unreadChanges = useMemo(
+    () =>
+      (data?.bookings ?? []).flatMap((b) =>
+        notificationsFor(b, unreadByReservation).map((notification) => ({ notification, tab: tabOf(b) })),
+      ),
+    [data, unreadByReservation],
+  );
+  // the list may be older than a change: load it again first, so it shows the new values
+  // and the booking is in its right tab (one canceled by the staff moves to Past)
+  const notReloaded = unreadChanges.filter((c) => !reloadedFor.has(c.notification.id));
+  if (notReloaded.length > 0) {
+    setReloadedFor(new Set([...reloadedFor, ...notReloaded.map((c) => c.notification.id)]));
+    setReloadKey((k) => k + 1);
+  }
+  const upToDate = loaded && data.reloadKey === reloadKey && notReloaded.length === 0;
+
+  // only the changes in the open tab are seen: the others stay unread, with a mark on their tab
+  const visibleUnread = useMemo(
+    () =>
+      upToDate && tab !== null
+        ? unreadChanges.filter((c) => c.tab === tab).map((c) => c.notification)
+        : [],
+    [upToDate, unreadChanges, tab],
+  );
+  const newlySeen = visibleUnread.filter((n) => !seenChanges.some((s) => s.id === n.id));
+  if (newlySeen.length > 0) {
+    setSeenChanges([...seenChanges, ...newlySeen]);
+  }
+
+  useEffect(() => {
+    for (const n of visibleUnread) void markRead(n.id);
+  }, [visibleUnread, markRead]);
+
+  const seenByReservation = new Map<number, ReservationNotification[]>();
+  for (const n of seenChanges) {
+    seenByReservation.set(n.reservationId, [...(seenByReservation.get(n.reservationId) ?? []), n]);
+  }
+
   function renderBooking(b: MyBooking, index: number) {
     const status = STATUS_STYLE[b.status];
     const day = parseDate(b.date);
     const info = changeInfo(b);
     const editing = editingId === b.id;
+    const changes = notificationsFor(b, seenByReservation);
+    const hasChanges = changes.length > 0;
+    const wasCancelled = changes.some((n) => n.type === "CANCELLED");
+    const changed = changedFields(changes);
 
     return (
       <li
         key={b.id}
         style={{ animationDelay: `${index * 60}ms` }}
-        className={`relative overflow-hidden rounded-2xl border border-stone-200 bg-white p-5 pl-6 shadow-xs transition-shadow hover:shadow-md animate-fade-up before:absolute before:inset-y-0 before:left-0 before:w-1.5 ${status.accent}`}
+        className={`relative overflow-hidden rounded-2xl border ${hasChanges ? "border-amber-300 ring-2 ring-amber-200" : "border-stone-200"} bg-white p-5 pl-6 shadow-xs transition-shadow hover:shadow-md animate-fade-up before:absolute before:inset-y-0 before:left-0 before:w-1.5 ${status.accent}`}
       >
         <div className="flex gap-5">
           {/* calendar-style date block */}
@@ -198,25 +269,59 @@ export default function MyBookingsPage() {
           <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex items-start justify-between gap-3">
               <p className="text-lg font-semibold text-stone-900">{formatDay(b.date)}</p>
+              <div className="flex shrink-0 flex-wrap justify-end gap-2">
+              {hasChanges && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2.5 py-1 text-sm font-semibold text-amber-800">
+                  <Icon name="bell" className="w-4 h-4" />
+                  {wasCancelled ? "Cancelled by staff" : "Changed"}
+                </span>
+              )}
               <span
                 className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-semibold ${status.className}`}
               >
                 <Icon name={status.icon} className="w-4 h-4" />
                 {status.label}
               </span>
+              </div>
             </div>
 
-            <p className="flex items-center gap-2 text-base font-medium text-stone-700">
+            <p className={`flex items-center gap-2 text-base font-medium text-stone-700 ${changed.slot || changed.party ? highlightLine : ""}`}>
               <Icon name="clock" className="w-5 h-5 text-stone-400" />
               {b.from}–{b.to} · {b.partySize} {b.partySize === 1 ? "person" : "people"}
             </p>
 
             {b.reservations.length > 0 && (
-              <p className="flex items-center gap-2 text-sm text-stone-500">
+              <p className={`flex items-center gap-2 text-sm text-stone-500 ${changed.table ? highlightLine : ""}`}>
                 <Icon name="tables" className="w-4 h-4 text-stone-400" />
                 Table{b.reservations.length > 1 ? "s" : ""}:{" "}
                 {b.reservations.map((r) => `${tableLabel(r.tableId)} (${r.seats})`).join(", ")}
               </p>
+            )}
+
+            {hasChanges && (
+              <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-stone-700">
+                <p className="font-semibold text-amber-900">
+                  {wasCancelled ? "The hut staff cancelled this booking." : "The hut staff changed this booking:"}
+                </p>
+                {changes.map((n) => (
+                  <div key={n.id}>
+                    {n.changes.length > 0 && (
+                      <ul className="mt-1 space-y-0.5">
+                        {n.changes.map((c) => (
+                          <li key={c.field}>
+                            <span className="font-medium">{fieldLabel(c.field)}:</span>{" "}
+                            <del className="text-stone-500">{changeValue(c.field, c.before)}</del>
+                            <span aria-hidden="true"> → </span>
+                            <span className="sr-only"> changed to </span>
+                            <ins className="font-semibold text-stone-900 no-underline">{changeValue(c.field, c.after)}</ins>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {n.reason && <p className="mt-1 text-stone-600">Reason: {n.reason}</p>}
+                  </div>
+                ))}
+              </div>
             )}
 
             {b.allergens && b.allergens.length > 0 && (
@@ -355,6 +460,7 @@ export default function MyBookingsPage() {
               {TABS.map((t) => {
                 const selected = activeTab === t.id;
                 const offerWaiting = t.id === "waiting-list" && liveOffers.length > 0;
+                const unseenChanges = !selected && upToDate && unreadChanges.some((c) => c.tab === t.id);
                 return (
                   <button
                     key={t.id}
@@ -376,13 +482,22 @@ export default function MyBookingsPage() {
                       className={`rounded-full px-2 py-0.5 text-xs ${
                         offerWaiting
                           ? "bg-sky-600 text-white"
-                          : selected
-                            ? "bg-green-100 text-green-800"
-                            : "bg-stone-200/80 text-stone-600"
+                          : unseenChanges
+                            ? "bg-amber-100 text-amber-900 ring-1 ring-amber-400"
+                            : selected
+                              ? "bg-green-100 text-green-800"
+                              : "bg-stone-200/80 text-stone-600"
                       }`}
                     >
                       {counts[t.id]}
                     </span>
+                    {/* MH-245 shows no popup on this page, so the tab says where the change is */}
+                    {unseenChanges && (
+                      <span className="text-amber-700">
+                        <Icon name="bell" className="hidden sm:block w-4 h-4" />
+                        <span className="sr-only">, changed by the hut staff</span>
+                      </span>
+                    )}
                   </button>
                 );
               })}

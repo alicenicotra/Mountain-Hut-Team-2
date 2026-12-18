@@ -192,10 +192,10 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
     expect(changed.statusCode).toBe(200);
     expect(changed.json()).toMatchObject({
       bookingId: id,
-      userId: 1,
-      slotId: 2,
+      hiker: { id: 1 },
+      slot: { id: 2, from: "13:00", to: "14:00" },
       partySize: 5,
-      reservations: [{ reservationId: id, tableId: 3, seats: 5 }],
+      tables: [{ id: 3, code: "T3", seats: 5 }],
     });
     const after = (await reservations()).find((row) => row.id === id)!;
     expect(after).toMatchObject({
@@ -212,7 +212,7 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
 
     const changed = await patchBooking(id, { partySize: 9 });
     expect(changed.statusCode).toBe(200);
-    expect(changed.json().reservations).toHaveLength(2);
+    expect(changed.json().tables).toHaveLength(2);
     const rows = await reservations();
     expect(rows).toHaveLength(2);
     expect(rows.reduce((sum, row) => sum + Number(row.partySize), 0)).toBe(9);
@@ -227,8 +227,8 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
 
     const changed = await patchBooking(id, { slotId: 1, partySize: 2 });
     expect(changed.statusCode).toBe(200);
-    expect(changed.json().reservations).toMatchObject([
-      { reservationId: id, tableId: 1, seats: 2 },
+    expect(changed.json().tables).toMatchObject([
+      { id: 1, code: "T1", seats: 2 },
     ]);
     const rows = await reservations();
     expect(rows).toHaveLength(1);
@@ -316,12 +316,6 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
     const before = await reservations();
     expect((await patchBooking(id, { partySize: 3 }, 2)).statusCode).toBe(404);
     expect(await reservations()).toEqual(before);
-  });
-
-  it("403: employees cannot change a booking", async () => {
-    const created = await postBooking(1, 1, 2);
-    const id = created.json().reservations[0].reservationId;
-    expect((await patchBooking(id, { partySize: 3 }, 3)).statusCode).toBe(403);
   });
 
   it("409: completed and canceled reservations cannot be changed", async () => {

@@ -12,14 +12,16 @@ RUN npm ci --ignore-scripts
 FROM node:24-alpine AS runner
 
 WORKDIR /app
+RUN mkdir -p /app/data && chown -R node:node /app
+
+USER node
 
 # Copy dependencies built from stage 1
-COPY --from=builder /app/node_modules ./node_modules
-COPY package*.json ./
-COPY src ./src
-COPY drizzle.config.ts ./
-COPY docker-entrypoint.sh ./
-COPY docs ./docs
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --chown=node:node package*.json ./
+COPY --chown=node:node src ./src
+COPY --chown=node:node drizzle.config.ts ./
+COPY --chown=node:node docker-entrypoint.sh ./
 
 EXPOSE 3000
 
