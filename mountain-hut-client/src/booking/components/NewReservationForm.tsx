@@ -9,11 +9,8 @@ import { useAvailability } from "../hooks/useAvailability.ts";
 import Icon from "../../shared/components/Icon.tsx";
 import { primaryButton, sectionCard as card } from "../../shared/styles.ts";
 import { ApiError } from "../../shared/api/client.ts";
-import {
-  formatDay,
-  slotHasStarted,
-  todayString,
-} from "../../shared/utils/date.ts";
+import { formatDay, todayString } from "../../shared/utils/date.ts";
+import { slotHasStarted } from "../rules/booking-rules.ts";
 import type { SlotAvailability } from "../types/availability.ts";
 import {
   NO_ACCOUNT,
