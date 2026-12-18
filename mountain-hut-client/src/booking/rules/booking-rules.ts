@@ -77,7 +77,12 @@ export function isSlotChangeAllowed(date: string, from: string, now = Date.now()
 }
 
 export function isPast(b: MyBooking, now = Date.now()): boolean {
-  return slotStartMs(b.date, b.from) <= now;
+  return slotHasStarted(b.date, b.from, now);
+}
+
+// True once the slot has started at the hut, wherever the browser is. UX hint only, the backend decides
+export function slotHasStarted(date: string, from: string, now = Date.now()): boolean {
+  return slotStartMs(date, from) <= now;
 }
 
 export type ChangeBlockReason = "window-expired" | "not-placed" | null;

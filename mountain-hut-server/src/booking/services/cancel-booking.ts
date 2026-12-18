@@ -14,6 +14,7 @@ import {
 import { BookingError } from "./booking.ts";
 import { hutSlotStartMs } from "../rules/booking-rules.ts";
 import type { BookingListItem } from "../schemas/list-booking-schemas.ts";
+import { reconcileWaitingListSlot } from "../../waiting-list/offer-engine.ts";
 
 export interface CancelBookingInput {
   bookingId: number;
@@ -96,6 +97,8 @@ export async function cancelBookingWithDetails(input: CancelBookingInput) {
         bookingCondition,
       );
 
+    await reconcileWaitingListSlot(tx, selected.slotId);
+
     return {
       cancellation: {
         id: bookingId,
@@ -106,7 +109,7 @@ export async function cancelBookingWithDetails(input: CancelBookingInput) {
       description: selected.description,
       allergens,
     };
-  });
+  }, { behavior: "immediate" });
 }
 
 /**
@@ -172,6 +175,8 @@ export async function cancelBookingByWardenWithDetails(
       .update(reservationsTable)
       .set({ status: "CANCELED" })
       .where(bookingCondition);
+
+    await reconcileWaitingListSlot(tx, selected.slotId);
 
     return {
       booking: {

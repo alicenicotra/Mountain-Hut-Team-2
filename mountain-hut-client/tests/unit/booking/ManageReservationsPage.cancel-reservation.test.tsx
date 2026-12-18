@@ -99,7 +99,8 @@ describe("ManageReservationsPage, cancel a reservation (story MH-15)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 10, 4, 12, 0));
+    // noon at the hut (Rome, UTC+1 in November), whatever the time zone of the machine
+    vi.setSystemTime(new Date("2026-11-04T12:00:00+01:00"));
     vi.mocked(getAvailability).mockResolvedValue({ date: TODAY, partySize: 2, slots: [] });
   });
 
