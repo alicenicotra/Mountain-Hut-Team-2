@@ -22,6 +22,15 @@ async function freeDay(staff: APIRequestContext) {
   throw new Error('No unused day for MH-247')
 }
 
+async function registerHiker(hiker: APIRequestContext) {
+  const account = { email: 'mh247.' + randomUUID() + '@example.com', password: 'Password123!' }
+  const registered = await hiker.post(api + '/auth/register', {
+    data: { ...account, name: 'Test', surname: 'Walker', phoneNumber: uniquePhone() },
+  })
+  expect(registered.status()).toBe(201)
+  await login(hiker, account)
+}
+
 // page.request shares the staff browser cookies. The request fixture is an independent hiker.
 async function setup(page: Page, hiker: APIRequestContext, staff = warden, partySize = 2) {
   await login(page.request, staff)
@@ -36,12 +45,7 @@ async function setup(page: Page, hiker: APIRequestContext, staff = warden, party
   })
   expect(slot.status()).toBe(201)
   const slotId: number = (await slot.json()).id
-  const account = { email: 'mh247.' + randomUUID() + '@example.com', password: 'Password123!' }
-  const registered = await hiker.post(api + '/auth/register', {
-    data: { ...account, name: 'Test', surname: 'Walker', phoneNumber: uniquePhone() },
-  })
-  expect(registered.status()).toBe(201)
-  await login(hiker, account)
+  await registerHiker(hiker)
   const booking = await hiker.post(api + '/bookings', { data: { slotId, partySize } })
   expect(booking.status()).toBe(201)
   const { reservations } = await booking.json()
@@ -113,6 +117,38 @@ test.describe('MH-247 / MH-15 staff cancellation', () => {
       await expect(row.getByText('Booked', { exact: true })).toBeVisible()
       await expect(cancel).toHaveCount(0)
     })
+  })
+
+  test('warden cancellation offers the released seats to the waiting hiker', async ({
+    page, request, playwright, baseURL,
+  }) => {
+    const { slotId, row, cancel, dialog } = await setup(page, request, warden, 8)
+    const waiting = await playwright.request.newContext({ baseURL })
+    try {
+      await registerHiker(waiting)
+      const join = await waiting.post(api + '/waiting-list', { data: { slotId, partySize: 6 } })
+      expect(join.status()).toBe(201)
+      const entry = await join.json()
+      expect(entry).toMatchObject({ status: 'WAITING', slotId, partySize: 6 })
+
+      await cancel.click()
+      await dialog.getByRole('button', { name: 'Yes, cancel reservation' }).click()
+      await expect(row.getByText('Canceled', { exact: true })).toBeVisible()
+
+      const offers = await waiting.get(api + '/waiting-list/mine')
+      expect(offers.status()).toBe(200)
+      expect(await offers.json()).toMatchObject([{
+        id: entry.id, slotId, partySize: 6, status: 'OFFERED', offerExpiresAt: expect.any(String),
+      }])
+      // Only two seats should be available to the original hiker during the hold.
+      const rebook = await request.post(api + '/bookings', { data: { slotId, partySize: 3 } })
+      expect(rebook.status()).toBe(409)
+      const accept = await waiting.post(api + '/waiting-list/' + entry.id + '/accept')
+      expect(accept.status()).toBe(200)
+      expect(await accept.json()).toMatchObject({ status: 'PLACED', slotId, partySize: 6 })
+    } finally {
+      await waiting.dispose()
+    }
   })
 
   for (const reason of ['Storm warning', '']) {
