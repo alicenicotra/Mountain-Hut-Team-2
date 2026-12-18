@@ -4,7 +4,6 @@ import { byUrgency, formatOfferExpiry, isLiveOffer } from "../rules/waiting-list
 import type { WaitingListEntry } from "../types/waiting-list.ts";
 import ConfirmDialog from "../../shared/components/ConfirmDialog.tsx";
 import Icon from "../../shared/components/Icon.tsx";
-import Notice from "../../shared/components/Notice.tsx";
 import { formatDay, parseDate } from "../../shared/utils/date.ts";
 import { people } from "../../shared/utils/formatting.ts";
 
@@ -17,19 +16,20 @@ type PendingAction = { entry: WaitingListEntry; action: "withdraw" | "decline" }
 
 interface WaitingListProps {
   entries: WaitingListEntry[];
+  onStart: () => void;
   onDone: (entry: WaitingListEntry, action: WaitingListAction) => void;
-  onStale: () => void; // an action failed: the list may be out of date
+  // the page shows the message: this list disappears when its last request is gone
+  onFailed: (message: string) => void;
 }
 
 // MH-269 (story MH-16): the hiker's waiting list requests, shown like bookings with an evident
 // "waiting list" mark (PO answer on course issue #65). Offers can be accepted or declined, requests withdrawn.
-export default function WaitingList({ entries, onDone, onStale }: WaitingListProps) {
-  const [actionError, setActionError] = useState<string | null>(null);
+export default function WaitingList({ entries, onStart, onDone, onFailed }: WaitingListProps) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [confirming, setConfirming] = useState<PendingAction | null>(null);
 
   async function run(entry: WaitingListEntry, action: WaitingListAction) {
-    setActionError(null);
+    onStart();
     setBusyId(entry.id);
     try {
       if (action === "accept") await acceptOffer(entry.id);
@@ -37,9 +37,7 @@ export default function WaitingList({ entries, onDone, onStale }: WaitingListPro
       else await withdrawFromWaitingList(entry.id);
       onDone(entry, action);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
-      // the offer may have expired or the request may be gone: show the current state
-      onStale();
+      onFailed(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
       setBusyId(null);
     }
@@ -167,8 +165,6 @@ export default function WaitingList({ entries, onDone, onStale }: WaitingListPro
 
   return (
     <>
-      {actionError && <Notice className="mb-4">{actionError}</Notice>}
-
       <ul className="space-y-4">{[...entries].sort(byUrgency).map(renderEntry)}</ul>
 
       <ConfirmDialog

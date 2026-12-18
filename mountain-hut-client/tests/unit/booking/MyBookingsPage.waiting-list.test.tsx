@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -206,6 +206,38 @@ describe("MyBookingsPage waiting list offers", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
+  it("stops offering the seats when the deadline passes while the page is open", async () => {
+    vi.useFakeTimers();
+    vi.mocked(getMyWaitingList).mockResolvedValue([
+      offer({ offerExpiresAt: new Date(Date.now() + HOUR).toISOString() }),
+      offer({ id: 9, from: "19:00", to: "21:00", offerExpiresAt: new Date(Date.now() + 2 * HOUR).toISOString() }),
+    ]);
+    renderPage("/my-bookings?tab=waiting-list");
+    const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    await advance(HOUR - 1000);
+    expect(screen.getAllByRole("button", { name: "Accept" })).toHaveLength(2);
+
+    await advance(1000);
+    expect(within(card("12:00")).getByText("This offer has expired.")).toBeInTheDocument();
+    expect(within(card("12:00")).queryByRole("button", { name: "Accept" })).not.toBeInTheDocument();
+    expect(within(card("19:00")).getByRole("button", { name: "Accept" })).toBeInTheDocument();
+
+    await advance(HOUR); // then the second one
+    expect(screen.queryByRole("button", { name: "Accept" })).not.toBeInTheDocument();
+  });
+
+  it("removes the offer banner at the deadline", async () => {
+    vi.useFakeTimers();
+    vi.mocked(getMyWaitingList).mockResolvedValue([offer({ offerExpiresAt: new Date(Date.now() + HOUR).toISOString() })]);
+    renderPage();
+
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByRole("status")).toHaveTextContent(/Seats are free for you/);
+    await act(() => vi.advanceTimersByTimeAsync(HOUR));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("accepts an offer, then shows the new booking in Upcoming", async () => {
     const user = userEvent.setup();
     vi.mocked(getMyWaitingList).mockResolvedValue([offer()]);
@@ -266,6 +298,39 @@ describe("MyBookingsPage waiting list offers", () => {
     expect(await screen.findByText("This offer has expired")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Leave waiting list" })).toBeInTheDocument();
     expect(getMyWaitingList).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["other bookings", [booking()], /You're not on any waiting list/],
+    ["nothing else", [], "You don't have any bookings yet."],
+  ])("keeps the error when the last offer is gone and the hiker has %s", async (_case, bookings, emptyText) => {
+    const user = userEvent.setup();
+    vi.mocked(getMyBookings).mockResolvedValue(bookings);
+    // the server removes an expired offer, so the new list is empty
+    vi.mocked(getMyWaitingList).mockResolvedValueOnce([offer()]).mockResolvedValueOnce([]);
+    vi.mocked(acceptOffer).mockRejectedValue(new ApiError(409, "Waiting list offer has expired"));
+    renderPage("/my-bookings?tab=waiting-list");
+
+    await user.click(await screen.findByRole("button", { name: "Accept" }));
+
+    expect(await screen.findByText(emptyText)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Waiting list offer has expired");
+  });
+
+  it("clears the error when the hiker tries again", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getMyWaitingList).mockResolvedValue([offer()]);
+    vi.mocked(acceptOffer)
+      .mockRejectedValueOnce(new Error("Network down"))
+      .mockResolvedValueOnce({ status: "PLACED", userId: 1, slotId: 12, partySize: 4, reservations: [] });
+    renderPage("/my-bookings?tab=waiting-list");
+
+    await user.click(await screen.findByRole("button", { name: "Accept" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Network down");
+
+    await user.click(screen.getByRole("button", { name: "Accept" }));
+    expect(await screen.findByText("Offer accepted: your booking is confirmed.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
 

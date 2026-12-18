@@ -104,6 +104,7 @@ export default function MyBookingsPage() {
   const [confirmingCancel, setConfirmingCancel] = useState<MyBooking | null>(null); // booking waiting for confirmation
   const [notice, setNotice] = useState<string | null>(null);
   const waiting = useMyWaitingList(); // MH-269
+  const [waitingActionError, setWaitingActionError] = useState<string | null>(null);
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState<TabId | null>(() => tabFromUrl(searchParams.get("tab"))); // null: not chosen yet
   const { unreadByReservation, markRead } = useNotifications();
@@ -140,6 +141,7 @@ export default function MyBookingsPage() {
 
   function handleChanged() {
     setEditingId(null);
+    setWaitingActionError(null);
     setNotice("Your booking has been updated.");
     setReloadKey((k) => k + 1);
   }
@@ -160,8 +162,20 @@ export default function MyBookingsPage() {
     }
   }
 
+  function handleWaitingListStart() {
+    setNotice(null);
+    setWaitingActionError(null);
+  }
+
+  function handleWaitingListFailed(message: string) {
+    setWaitingActionError(message);
+    // the offer may have expired or the request may be gone: show the current state
+    waiting.reload();
+  }
+
   async function handleCancel(bookingId: number) {
     setNotice(null);
+    setWaitingActionError(null);
     setError(null);
     setCancellingId(bookingId);
     try {
@@ -407,6 +421,8 @@ export default function MyBookingsPage() {
         </Notice>
       )}
 
+      {waitingActionError && <Notice className="mb-5">{waitingActionError}</Notice>}
+
       {waiting.error && (
         <Notice size="lg" className="flex-wrap mb-5">
           <span>Could not load your waiting list: {waiting.error}</span>
@@ -530,7 +546,12 @@ export default function MyBookingsPage() {
 
             {activeTab === "waiting-list" &&
               (waitingEntries.length > 0 ? (
-                <WaitingList entries={waitingEntries} onDone={handleWaitingListDone} onStale={waiting.reload} />
+                <WaitingList
+                  entries={waitingEntries}
+                  onStart={handleWaitingListStart}
+                  onDone={handleWaitingListDone}
+                  onFailed={handleWaitingListFailed}
+                />
               ) : (
                 <p className={emptyPanel}>
                   You're not on any waiting list. When a meal is full, you can join its waiting list from{" "}

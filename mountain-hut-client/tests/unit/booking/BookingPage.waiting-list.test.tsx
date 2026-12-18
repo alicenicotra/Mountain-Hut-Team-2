@@ -6,6 +6,7 @@ import BookingPage from "../../../src/booking/pages/BookingPage.tsx";
 import { getAvailability } from "../../../src/booking/api/availability-api.ts";
 import { createBooking } from "../../../src/booking/api/bookings-api.ts";
 import { joinWaitingList } from "../../../src/booking/api/waiting-list-api.ts";
+import { getTables } from "../../../src/slots/api/slots-api.ts";
 import { PENDING_BOOKING_KEY } from "../../../src/booking/storage/booking-draft.ts";
 import type { SlotAvailability } from "../../../src/booking/types/availability.ts";
 import { useAuth } from "../../../src/auth/hooks/useAuth.ts";
@@ -15,6 +16,7 @@ import { formatDay, shiftDate, todayString } from "../../../src/shared/utils/dat
 vi.mock("../../../src/booking/api/availability-api.ts", () => ({ getAvailability: vi.fn() }));
 vi.mock("../../../src/booking/api/bookings-api.ts", () => ({ createBooking: vi.fn() }));
 vi.mock("../../../src/booking/api/waiting-list-api.ts", () => ({ joinWaitingList: vi.fn() }));
+vi.mock("../../../src/slots/api/slots-api.ts", () => ({ getTables: vi.fn() }));
 vi.mock("../../../src/auth/hooks/useAuth.ts", () => ({ useAuth: vi.fn() }));
 
 const DAY = shiftDate(todayString(), 10);
@@ -66,6 +68,10 @@ describe("BookingPage waiting list", () => {
     vi.clearAllMocks();
     localStorage.clear();
     logIn();
+    vi.mocked(getTables).mockResolvedValue([
+      { id: 1, code: "T1", seats: 2 },
+      { id: 2, code: "T2", seats: 4 },
+    ]);
   });
 
   it("shows full slots apart from the bookable ones, but not slots without tables", async () => {
@@ -93,6 +99,34 @@ describe("BookingPage waiting list", () => {
 
     expect(await screen.findByText("No available slots for this date and party size.")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Full slots" })).not.toBeInTheDocument();
+  });
+
+  it("does not offer the waiting list to a party bigger than the whole slot", async () => {
+    const user = userEvent.setup();
+    showSlots([FULL, { ...FULL, slotId: 14, from: "12:00", to: "14:00", tables: [TABLE, { ...TABLE, tableId: 2, code: "T2" }] }]);
+    renderAt(DAY);
+    const fullSlots = () => screen.getAllByRole("button", { name: /full: join the waiting list/ }).map((b) => b.textContent);
+    await screen.findByRole("button", { name: /^19:00–21:00, full/ });
+    expect(fullSlots()).toHaveLength(2); // 2 people fit in both
+
+    const party = screen.getByRole("spinbutton");
+    await user.clear(party);
+    await user.type(party, "6"); // all the seats at lunch, more than the 2 at dinner
+    await screen.findByRole("button", { name: /^12:00–14:00, full/ });
+    expect(fullSlots()).toHaveLength(1);
+
+    await user.clear(party);
+    await user.type(party, "7");
+    expect(await screen.findByText("No available slots for this date and party size.")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Full slots" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the decision to the server when the tables cannot be loaded", async () => {
+    vi.mocked(getTables).mockRejectedValue(new Error("Network down"));
+    showSlots([FULL]);
+    renderAt(DAY);
+
+    expect(await screen.findByRole("button", { name: /19:00–21:00, full/ })).toBeInTheDocument();
   });
 
   it("does not offer the waiting list less than 2 hours before the meal, as for bookings", async () => {

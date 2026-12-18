@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useReducer, useState } from "react";
 import { getMyWaitingList } from "../api/waiting-list-api.ts";
 import { ApiError } from "../../shared/api/client.ts";
+import { isLiveOffer } from "../rules/waiting-list-rules.ts";
 import type { WaitingListEntry } from "../types/waiting-list.ts";
 
 // MH-269: the logged-in hiker's waiting list requests and offers
@@ -32,6 +33,15 @@ export function useMyWaitingList() {
       ignore = true;
     };
   }, [reloadKey]);
+
+  // an offer can expire while the page is open: render again at its deadline, so it can no longer be accepted
+  const [deadlinesPassed, deadlinePassed] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const deadlines = (entries ?? []).filter((e) => isLiveOffer(e)).map((e) => Date.parse(e.offerExpiresAt!));
+    if (deadlines.length === 0) return;
+    const timer = setTimeout(deadlinePassed, Math.min(...deadlines) - Date.now());
+    return () => clearTimeout(timer);
+  }, [entries, deadlinesPassed]);
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
   // after withdraw, decline or accept the request is no longer listed

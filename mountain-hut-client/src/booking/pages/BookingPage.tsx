@@ -4,6 +4,7 @@ import { DayPicker } from "react-day-picker";
 import "react-day-picker/style.css";
 import { getAvailability } from "../api/availability-api.ts";
 import { createBooking } from "../api/bookings-api.ts";
+import { getTables } from "../../slots/api/slots-api.ts";
 import { ApiError } from "../../shared/api/client.ts";
 import { useAuth } from "../../auth/hooks/useAuth.ts";
 import AuthShell from "../../shared/components/AuthShell.tsx";
@@ -13,12 +14,14 @@ import FullSlotsPicker from "../components/FullSlotsPicker.tsx";
 import WaitingListSummary from "../components/WaitingListSummary.tsx";
 import WaitingListJoined, { type JoinedRequest } from "../components/WaitingListJoined.tsx";
 import { joinWaitingList } from "../api/waiting-list-api.ts";
+import { couldEverFit } from "../rules/waiting-list-rules.ts";
 import {
   clearBookingDraft,
   loadBookingDraft,
   saveBookingDraft,
 } from "../storage/booking-draft.ts";
 import type { Allocation, SlotAvailability } from "../types/availability.ts";
+import type { Table } from "../../slots/types/slot.ts";
 import {
   BOOKING_DEADLINE_MS,
   MAX_PARTY_SIZE,
@@ -68,7 +71,15 @@ function bookingErrorMessage(err: unknown): string {
 interface LoadedAvailability {
   key: string;
   slots: SlotAvailability[];
+  tables: Table[]; // of the hut, only when a slot is full
   error: string | null;
+}
+
+async function loadSlots(date: string, partySize: number) {
+  const { slots } = await getAvailability(date, partySize);
+  // MH-269: the seats of the tables tell a full slot from one too small for the party
+  const tables = slots.some((s) => !s.available) ? await getTables().catch((): Table[] => []) : [];
+  return { slots, tables };
 }
 
 function SectionLabel({
@@ -196,14 +207,14 @@ export default function BookingPage() {
     const requestKey = `${date}|${partySize}`;
     let ignore = false;
 
-    getAvailability(date, partySize)
+    loadSlots(date, partySize)
       .then((data) => {
         if (!ignore)
-          setLoaded({ key: requestKey, slots: data.slots, error: null });
+          setLoaded({ key: requestKey, ...data, error: null });
       })
       .catch((err: Error) => {
         if (!ignore)
-          setLoaded({ key: requestKey, slots: [], error: err.message });
+          setLoaded({ key: requestKey, slots: [], tables: [], error: err.message });
       });
 
     return () => {
@@ -220,10 +231,10 @@ export default function BookingPage() {
     (s) => s.available && !isTooLate(date, s.from),
   );
   const selectedSlot = bookableSlots.find((s) => String(s.slotId) === slotId);
-  // MH-269: slots with tables but no room for this party; a slot without tables is not full, it has no seats at all.
+  // MH-269: slots with no room left for this party, but with enough seats in total (a slot without tables has none).
   // Same 2-hour deadline as a booking: an offer must still be acceptable before the meal
   const fullSlots = slots.filter(
-    (s) => !s.available && s.tables.length > 0 && !isTooLate(date, s.from),
+    (s) => !s.available && couldEverFit(s, partySize, current?.tables ?? []) && !isTooLate(date, s.from),
   );
   const selectedFullSlot = fullSlots.find((s) => String(s.slotId) === slotId);
 
