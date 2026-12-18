@@ -107,6 +107,22 @@ describe('MyBookingsPage — reservation changes (MH-245)', () => {
     expect(screen.getByText('Changed')).toBeInTheDocument()
   })
 
+  it('does not retry in a loop when marking as read fails, only after the next poll', async () => {
+    vi.mocked(getMyBookings).mockResolvedValue([booking()])
+    vi.mocked(listReservationNotifications).mockResolvedValue([notification({ id: 1 })])
+    vi.mocked(markReservationNotificationRead).mockRejectedValue(new Error('offline'))
+    renderPage()
+
+    await screen.findByText('Changed')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100))) // time for a loop to show up
+    expect(markReservationNotificationRead).toHaveBeenCalledTimes(1)
+    expect(listReservationNotifications).toHaveBeenCalledTimes(1)
+
+    await act(async () => screen.getByTestId('unread').click())
+    await waitFor(() => expect(markReservationNotificationRead).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('Changed')).toBeInTheDocument()
+  })
+
   it('loads the bookings again when a change arrives while the page is open', async () => {
     vi.mocked(getMyBookings).mockResolvedValue([booking({ partySize: 2 })])
     vi.mocked(listReservationNotifications).mockResolvedValue([])
