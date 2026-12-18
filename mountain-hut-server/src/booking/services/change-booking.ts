@@ -13,7 +13,9 @@ import { db } from "../../db/database.ts";
 import {
   reservationAllergensTable,
   reservationsTable,
+  tablesTable,
 } from "../../db/schema.ts";
+import { describeBookingChanges } from "../rules/booking-changes.ts";
 import { allocateTables } from "../rules/allocation.ts";
 import { calculateFreeTables } from "../rules/free-tables.ts";
 import { BookingError } from "./booking.ts";
@@ -83,6 +85,16 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
           ).map(({ id, name }) => [id, { id, name }]),
         ).values(),
       ];
+
+      const originalTables = await tx
+        .select({ code: tablesTable.code })
+        .from(tablesTable)
+        .where(
+          inArray(
+            tablesTable.id,
+            originalRows.map((row) => row.tableId),
+          ),
+        );
 
       const originalCreatedAt = originalRows
         .map((row) => row.createdAt)
@@ -280,8 +292,30 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
         })),
       };
 
+      const changes = describeBookingChanges(
+        {
+          date: originalSlot.date,
+          from: originalSlot.from,
+          to: originalSlot.to,
+          partySize: originalRows.reduce((sum, row) => sum + row.partySize, 0),
+          tableCodes: originalTables.map((table) => table.code),
+          description: selected.description,
+          allergens: originalAllergens.map((allergen) => allergen.name),
+        },
+        {
+          date: slot.date,
+          from: slot.from,
+          to: slot.to,
+          partySize,
+          tableCodes: allocation.map((assignment) => assignment.code),
+          description,
+          allergens: allergens.map((allergen) => allergen.name),
+        },
+      );
+
       return {
         hasChanges,
+        changes,
         slot: { date: slot.date, from: slot.from, to: slot.to },
         allergens: allergens.map((allergen) => allergen.name),
         booking,

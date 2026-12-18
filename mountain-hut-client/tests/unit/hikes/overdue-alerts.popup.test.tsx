@@ -139,7 +139,10 @@ describe("MH-205 overdue pop-up: who gets it", () => {
 
     const popup = await screen.findByRole("region", { name: "Bruno is overdue" });
     expect(within(popup).getAllByText("Not provided")).toHaveLength(2);
-    expect(within(popup).queryByRole("link")).not.toBeInTheDocument();
+    // No phone links; the only link is the emergency details page (MH-260)
+    expect(within(popup).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/employee/hikes/11/emergency",
+    ]);
   });
 });
 

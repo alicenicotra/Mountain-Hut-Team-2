@@ -6,6 +6,7 @@ import {
   registerHike,
   getRegisteredHikes,
   completeHike,
+  getHikeEmergencyDetails,
 } from "../../../src/hikes/api/hikes-api.ts";
 import { apiFetch } from "../../../src/shared/api/client.ts";
 
@@ -47,6 +48,13 @@ describe("MH-140 hikes API client", () => {
       method: "POST",
       body: JSON.stringify(request),
     });
+  });
+
+  it("reads the emergency details of a hike (MH-260)", async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce({ id: 7 });
+
+    expect(await getHikeEmergencyDetails(7)).toEqual({ id: 7 });
+    expect(apiFetch).toHaveBeenCalledWith("/hikes/7/emergency-details");
   });
 
   it("reads the hiker's own hikes from /hikes/mine", async () => {

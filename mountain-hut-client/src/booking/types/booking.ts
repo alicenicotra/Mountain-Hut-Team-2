@@ -121,11 +121,42 @@ export interface CancelBookingResult {
 }
 
 // --- DELETE /api/v1/bookings/:id as WARDEN (story MH-15) ---
-// The backend (MH-242) is not merged yet: this is the contract the UI expects.
+// Served by the MH-242 backend.
 // Only the warden cancels (course issue #60). The reason is optional and goes to the hiker;
 // the answer is the updated booking, like one item of the staff list
 export const CANCEL_REASON_MAX_LENGTH = 500;
 
 export interface CancelStaffBookingRequest {
   reason?: string;
+}
+
+// --- GET /api/v1/reservation-notifications (MH-243 / MH-245) ---
+
+export type ReservationNotificationType = "MODIFIED" | "CANCELLED";
+
+// one changed field, old and new value as display strings
+export interface ReservationChange {
+  field: string;
+  before: string | null;
+  after: string | null;
+}
+
+export interface ReservationNotification {
+  id: number;
+  reservationId: number;
+  type: ReservationNotificationType;
+  changes: ReservationChange[];
+  reason: string | null;
+  read: boolean;
+  createdAt: string;
+  // the reservation as it is now (after the change)
+  reservation: {
+    id: number;
+    date: string;
+    from: string;
+    to: string;
+    tableCode: string;
+    partySize: number;
+    status: "PLACED" | "FULFILLED" | "CANCELED";
+  };
 }

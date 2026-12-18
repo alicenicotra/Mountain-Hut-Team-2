@@ -8,6 +8,7 @@ import type {
   CreateBookingRequest,
   CreateStaffBookingRequest,
   MyBooking,
+  ReservationNotification,
   StaffBooking,
   UpdateStaffBookingRequest,
 } from "../types/booking.ts";
@@ -95,5 +96,19 @@ export function cancelBooking(bookingId: number) {
   return apiFetch<CancelBookingResult>(`/bookings/${bookingId}`, {
     method: "DELETE",
     headers: {},
+  });
+}
+
+// GET /api/v1/reservation-notifications: the hiker's reservation change notifications (MH-245)
+export function listReservationNotifications(unreadOnly = false) {
+  const query = unreadOnly ? "?unreadOnly=true" : "";
+  return apiFetch<ReservationNotification[]>(`/reservation-notifications${query}`);
+}
+
+// PATCH /api/v1/reservation-notifications/:id/read: mark one notification as read
+export function markReservationNotificationRead(id: number) {
+  return apiFetch<{ id: number; read: true }>(`/reservation-notifications/${id}/read`, {
+    method: "PATCH",
+    headers: {}, // no body, so no JSON content type (same as cancelBooking)
   });
 }
