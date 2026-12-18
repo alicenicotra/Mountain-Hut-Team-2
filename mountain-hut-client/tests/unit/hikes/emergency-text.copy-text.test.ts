@@ -79,4 +79,25 @@ describe("MH-260 emergency details copy text", () => {
       emergencyStatus(emergencyDetails({ outcome: "CANCELLED", completedAt: "2026-12-14T12:00:00.000Z", overdue: notOverdue })),
     ).toBe("Cancelled");
   });
+
+  it("does not say that a hiker who has not left yet is on the mountain", () => {
+    const details = emergencyDetails({ overdue: notOverdue });
+    const departure = Date.parse(details.departureAt);
+
+    expect(emergencyStatus(details, departure - 1)).toBe("Not departed yet");
+    expect(emergencyStatus(details, departure)).toBe("On the mountain");
+  });
+
+  it("copies the status of a hike that has not left yet", () => {
+    const tomorrow = Date.now() + 24 * 60 * 60 * 1000;
+    const text = emergencyDetailsText(
+      emergencyDetails({
+        departureAt: new Date(tomorrow).toISOString(),
+        expectedReturnAt: new Date(tomorrow + 60 * 60 * 1000).toISOString(),
+        overdue: notOverdue,
+      }),
+      ROME,
+    );
+    expect(text).toContain("Status: Not departed yet\n");
+  });
 });

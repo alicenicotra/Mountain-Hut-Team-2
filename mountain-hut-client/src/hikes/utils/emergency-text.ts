@@ -26,13 +26,15 @@ export function fullName(person: { name: string; surname: string | null }): stri
 }
 
 // One line for the status, the same words as on the page
-export function emergencyStatus(details: EmergencyDetails): string {
+export function emergencyStatus(details: EmergencyDetails, nowMs: number = Date.now()): string {
   if (details.outcome === "CANCELLED") return "Cancelled";
   if (details.completedAt) return "Completed (back at the hut)";
   if (details.overdue.isOverdue && details.overdue.hoursOverdue !== null) {
     const h = details.overdue.hoursOverdue;
     return `OVERDUE by ${h} ${h === 1 ? "hour" : "hours"}`;
   }
+  // Same rule as Active hikes: a hike is upcoming until its departure time
+  if (Date.parse(details.departureAt) > nowMs) return "Not departed yet";
   return "On the mountain";
 }
 
