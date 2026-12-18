@@ -229,6 +229,83 @@ describe("MH-106: DELETE /api/v1/bookings/:bookingId — Cancel a booking API", 
       );
     });
 
+    it("rolls back a warden cancellation if its in-app notification cannot be saved", async () => {
+      await testDb.insert(reservationsTable).values({
+        id: 63,
+        userId: 1,
+        slotId: 1,
+        tableId: 1,
+        partySize: 2,
+        status: "PLACED",
+        createdAt: "2026-11-15 10:00:00",
+      });
+      await client.execute(`
+        CREATE TRIGGER mh252_notifications_down
+        BEFORE INSERT ON reservation_notifications
+        BEGIN SELECT RAISE(ABORT, 'notifications are down'); END`);
+
+      try {
+        const res = await deleteBooking(63, await loginAs(4));
+        const [reservation] = await testDb
+          .select()
+          .from(reservationsTable)
+          .where(eq(reservationsTable.id, 63));
+
+        expect(res.statusCode).toBe(500);
+        expect(reservation.status).toBe("PLACED");
+        expect(await testDb.select().from(reservationNotificationsTable)).toEqual([]);
+        expect(mail).not.toHaveBeenCalled();
+      } finally {
+        await client.execute("DROP TRIGGER IF EXISTS mh252_notifications_down");
+      }
+    });
+
+    it("shows the full party in notifications for a booking split across tables", async () => {
+      const createdAt = "2026-11-15 10:00:00";
+      await testDb.insert(reservationsTable).values([
+        {
+          id: 64,
+          userId: 1,
+          slotId: 1,
+          tableId: 1,
+          partySize: 1,
+          status: "PLACED",
+          createdAt,
+        },
+        {
+          id: 65,
+          userId: 1,
+          slotId: 1,
+          tableId: 2,
+          partySize: 4,
+          status: "PLACED",
+          createdAt,
+        },
+      ]);
+
+      const res = await deleteBooking(64, await loginAs(4));
+      expect(res.statusCode).toBe(200);
+
+      const notifications = await app.inject({
+        method: "GET",
+        url: "/api/v1/reservation-notifications",
+        headers: { cookie: await loginAs(1) },
+      });
+      expect(notifications.statusCode).toBe(200);
+      const [notification] = notifications.json();
+      expect(notification.reservation).toMatchObject({
+        partySize: 5,
+        status: "CANCELED",
+      });
+      expect(notification.reservation.tableCode).toContain("T1");
+      expect(notification.reservation.tableCode).toContain("T2");
+      expect(mail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: expect.stringContaining("party of 5"),
+        }),
+      );
+    });
+
     it("accepts an optional cancellation reason and rejects reasons over 500 characters", async () => {
       await testDb.insert(reservationsTable).values({
         id: 62,

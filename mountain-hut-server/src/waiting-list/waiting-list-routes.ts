@@ -3,6 +3,11 @@ import { z } from "zod";
 import { requireHiker } from "#src/shared/hooks/require-role";
 import { positiveIdField, bookingPartySizeField } from "#src/shared/fields";
 import { sendRouteError, sendValidationError } from "#src/shared/errors";
+import { SmtpEmailSender, type EmailSender } from "#src/notifications/sender";
+import {
+  bookingEmailDetails,
+  sendBookingNotification,
+} from "../booking/services/booking-notification.ts";
 import {
   acceptWaitingListOffer,
   declineWaitingListOffer,
@@ -20,7 +25,16 @@ const joinSchema = z.object({
   allergenIds: z.array(positiveIdField).optional().default([]),
 }).strict();
 
-export async function waitingListRoutes(app: FastifyInstance) {
+export interface WaitingListRoutesOptions {
+  emailSender?: EmailSender;
+}
+
+export async function waitingListRoutes(
+  app: FastifyInstance,
+  options: WaitingListRoutesOptions = {},
+) {
+  const mailSender = options.emailSender ?? new SmtpEmailSender();
+
   app.get("/waiting-list/mine", {
     preHandler: requireHiker,
     schema: {
@@ -65,9 +79,33 @@ export async function waitingListRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: "Invalid waiting list request ID" });
     }
     try {
-      return reply.status(200).send(
-        await acceptWaitingListOffer(request.user!.id, id),
-      );
+      const booking = await acceptWaitingListOffer(request.user!.id, id);
+      if (request.user!.email) {
+        try {
+          const reference = `MH-${booking.reservations[0]?.reservationId ?? booking.slotId}`;
+          const hikerName =
+            `${request.user!.name} ${request.user!.surname ?? ""}`.trim();
+          const details = bookingEmailDetails(
+            reference,
+            hikerName,
+            booking,
+            booking.partySize,
+            booking.description,
+            booking.allergens.map((allergen) => allergen.name),
+          );
+          void sendBookingNotification(
+            mailSender,
+            request.user!.email,
+            details,
+            "confirmation",
+          ).catch((error) => {
+            request.log.error(error, "Failed to send accepted booking confirmation email");
+          });
+        } catch (error) {
+          request.log.error(error, "Error preparing accepted booking confirmation email");
+        }
+      }
+      return reply.status(200).send(booking);
     } catch (error) {
       return sendRouteError(request, reply, error, WaitingListError);
     }

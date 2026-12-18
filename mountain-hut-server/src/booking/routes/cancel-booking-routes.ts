@@ -4,7 +4,7 @@ import { z } from "zod";
 import { SmtpEmailSender, type EmailSender } from "#src/notifications/sender";
 import { sendRouteError } from "#src/shared/errors";
 import { requireRole } from "#src/shared/hooks/require-role";
-import { notifyReservationChange } from "#src/notifications/reservation-change-notification";
+import { sendReservationChangeEmail } from "#src/notifications/reservation-change-notification";
 
 import { BookingError } from "../services/booking.ts";
 import {
@@ -76,16 +76,13 @@ optional cancellation reason of up to 500 characters; the hiker is notified.`,
             });
           }
 
-          const { booking } = await cancelBookingByWardenWithDetails({
+          const { booking, notificationEmail } = await cancelBookingByWardenWithDetails({
             bookingId,
             wardenId: request.user!.id,
+            reason: parsedBody.data.reason,
           });
-          const notification = await notifyReservationChange(
-            {
-              reservationId: bookingId,
-              type: "CANCELLED",
-              reason: parsedBody.data.reason,
-            },
+          await sendReservationChangeEmail(
+            notificationEmail,
             {
               log: {
                 error: (err, message) =>
@@ -93,11 +90,6 @@ optional cancellation reason of up to 500 characters; the hiker is notified.`,
               },
             },
           );
-          if (!notification) {
-            throw new Error(
-              `Reservation cancellation notification could not be created for booking ${bookingId}`,
-            );
-          }
           return reply.status(200).send(booking);
         }
 

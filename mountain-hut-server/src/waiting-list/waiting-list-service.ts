@@ -7,7 +7,7 @@ import {
   waitingListTable,
 } from "../db/schema.ts";
 import { findWaitingListRequest, loadWaitingListFreeTables } from "./waiting-list-capacity.ts";
-import { reconcileWaitingListSlot } from "./offer-engine.ts";
+import { withOfferTransaction } from "./offer-engine.ts";
 import {
   findActiveBooking,
   findBookingSlot,
@@ -86,7 +86,7 @@ export async function listMyWaitingList(userId: number, now = new Date()) {
 }
 
 export async function joinWaitingList(input: JoinWaitingListInput) {
-  return db.transaction(async (tx) => {
+  return withOfferTransaction(async (tx, reconcile) => {
     const now = new Date();
     if (!Number.isSafeInteger(input.partySize) || input.partySize < 1 || input.partySize > 1000) {
       throw new WaitingListError(400, "Invalid party size");
@@ -102,7 +102,7 @@ export async function joinWaitingList(input: JoinWaitingListInput) {
     if (await findActiveBooking(tx, input.userId, input.slotId)) {
       throw new WaitingListError(409, "You already have a booking for this time slot");
     }
-    await reconcileWaitingListSlot(tx, input.slotId, now);
+    await reconcile(input.slotId, now);
     const existing = await findWaitingListRequest(tx, input.userId, input.slotId);
     if (existing) throw new WaitingListError(409, "You already have a waiting list request for this time slot");
     const configured = await loadConfiguredTables(tx, input.slotId);
@@ -124,20 +124,20 @@ export async function joinWaitingList(input: JoinWaitingListInput) {
       createdAt: now.toISOString(),
     }).returning();
     return toWaitingListResponse(entry, slot, matching);
-  }, { behavior: "immediate" });
+  });
 }
 
 export async function withdrawWaitingList(userId: number, entryId: number) {
-  return db.transaction(async (tx) => {
+  return withOfferTransaction(async (tx, reconcile) => {
     const user = await findBookingUser(tx, userId);
     if (!user) throw new WaitingListError(404, "User not found");
     if (user.type !== "HIKER") throw new WaitingListError(403, "Only hikers can withdraw waiting list requests");
     const [entry] = await tx.delete(waitingListTable)
       .where(and(eq(waitingListTable.id, entryId), eq(waitingListTable.userId, userId))).returning();
     if (!entry) throw new WaitingListError(404, "Waiting list request not found");
-    await reconcileWaitingListSlot(tx, entry.slotId);
+    await reconcile(entry.slotId);
     return { id: entry.id, status: "WITHDRAWN" as const };
-  }, { behavior: "immediate" });
+  });
 }
 
 export async function acceptWaitingListOffer(
@@ -145,7 +145,7 @@ export async function acceptWaitingListOffer(
   entryId: number,
   now = new Date(),
 ) {
-  const result = await db.transaction(async (tx) => {
+  const result = await withOfferTransaction(async (tx, reconcile) => {
     const user = await findBookingUser(tx, userId);
     if (!user) throw new WaitingListError(404, "User not found");
     if (user.type !== "HIKER") {
@@ -176,7 +176,7 @@ export async function acceptWaitingListOffer(
       entry.offerExpiresAt <= now.toISOString() ||
       hutSlotStartMs(slot.date, slot.from) <= now.getTime();
     if (isExpired) {
-      await reconcileWaitingListSlot(tx, entry.slotId, now);
+      await reconcile(entry.slotId, now);
       return { error: new WaitingListError(409, "Waiting list offer has expired") };
     }
     if (await findActiveBooking(tx, userId, entry.slotId)) {
@@ -264,7 +264,7 @@ export async function acceptWaitingListOffer(
         })),
       },
     };
-  }, { behavior: "immediate" });
+  });
 
   if ("error" in result) throw result.error;
   return result.booking;
@@ -275,7 +275,7 @@ export async function declineWaitingListOffer(
   entryId: number,
   now = new Date(),
 ) {
-  return db.transaction(async (tx) => {
+  return withOfferTransaction(async (tx, reconcile) => {
     const user = await findBookingUser(tx, userId);
     if (!user) throw new WaitingListError(404, "User not found");
     if (user.type !== "HIKER") {
@@ -306,14 +306,14 @@ export async function declineWaitingListOffer(
       entry.offerExpiresAt <= now.toISOString() ||
       hutSlotStartMs(slot.date, slot.from) <= now.getTime()
     ) {
-      await reconcileWaitingListSlot(tx, entry.slotId, now);
+      await reconcile(entry.slotId, now);
       return { error: new WaitingListError(409, "Waiting list offer has expired") };
     }
 
     await tx.delete(waitingListTable).where(eq(waitingListTable.id, entry.id));
-    await reconcileWaitingListSlot(tx, entry.slotId, now);
+    await reconcile(entry.slotId, now);
     return { id: entry.id, status: "DECLINED" as const };
-  }, { behavior: "immediate" }).then((result) => {
+  }).then((result) => {
     if ("error" in result) throw result.error;
     return result;
   });
