@@ -19,6 +19,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],
+      // Also count the files that no test loads, otherwise they are missing from the report
+      include: ['src/**/*.{ts,tsx}'],
     },
     exclude: [...configDefaults.exclude, 'tests/e2e/**'],
   },
