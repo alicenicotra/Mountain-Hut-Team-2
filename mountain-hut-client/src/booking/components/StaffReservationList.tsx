@@ -1,7 +1,8 @@
 import EditReservationForm from "./EditReservationForm.tsx";
 import Icon from "../../shared/components/Icon.tsx";
 import { secondaryButton } from "../../shared/styles.ts";
-import { formatDay, slotHasStarted } from "../../shared/utils/date.ts";
+import { formatDay } from "../../shared/utils/date.ts";
+import { slotHasStarted } from "../rules/booking-rules.ts";
 import { people, seats } from "../../shared/utils/formatting.ts";
 import type { StaffBooking } from "../types/booking.ts";
 
