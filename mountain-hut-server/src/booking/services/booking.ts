@@ -1,14 +1,13 @@
 import { AllergenRepository } from "#src/menus/allergens/allergen-repository";
 import { AppError } from "#src/shared/errors";
-import { findBookingUser, findBookingSlot, findActiveBooking, loadConfiguredTables, nonCanceledReservation, reservationSeatProjection } from "../repositories/booking-repository.ts";
-import { and, eq } from "drizzle-orm";
-import { db } from "../../db/database.ts";
+import { findBookingUser, findBookingSlot, findActiveBooking, reservationSeatProjection } from "../repositories/booking-repository.ts";
 import {
   reservationsTable,
   reservationAllergensTable,
 } from "../../db/schema.ts";
 import { allocateTables } from "../rules/allocation.ts";
-import { calculateFreeTables } from "../rules/free-tables.ts";
+import { findWaitingListRequest, loadWaitingListFreeTables } from "../../waiting-list/waiting-list-capacity.ts";
+import { withOfferTransaction } from "../../waiting-list/offer-engine.ts";
 import { hutSlotStartMs, isSlotBookable } from "../rules/booking-rules.ts";
 
 export interface CreateBookingInput {
@@ -28,8 +27,8 @@ export async function createBooking(input: CreateBookingInput) {
   const { userId, slotId, partySize, allowStaffLateBooking = false } = input;
 
   // Ensure the read/check/write sequence is contained in one transaction.
-  return db.transaction(
-    async (tx) => {
+  return withOfferTransaction(
+    async (tx, reconcile) => {
       const user = await findBookingUser(tx, userId);
       if (!user) throw new BookingError(404, "User not found");
 
@@ -75,22 +74,20 @@ export async function createBooking(input: CreateBookingInput) {
         }
       }
 
-      const configuredTables = await loadConfiguredTables(tx, slotId);
-
-      const reservations = await tx
-        .select({
-          tableId: reservationsTable.tableId,
-          partySize: reservationsTable.partySize,
-        })
-        .from(reservationsTable)
-        .where(
-          and(
-            eq(reservationsTable.slotId, slotId),
-            nonCanceledReservation(),
-          ),
-        );
-
-      const freeTables = calculateFreeTables(configuredTables, reservations);
+      const now = new Date();
+      await reconcile(slotId, now);
+      const waitingRequest = await findWaitingListRequest(tx, userId, slotId);
+      if (waitingRequest) {
+        const message = waitingRequest.status === "OFFERED"
+          ? (allowStaffLateBooking
+            ? "This hiker already has a pending waiting list offer for this time slot"
+            : "You already have a waiting list offer for this time slot. Accept it in My bookings")
+          : (allowStaffLateBooking
+            ? "This hiker already has a waiting list request for this time slot"
+            : "You already have a waiting list request for this time slot");
+        throw new BookingError(409, message);
+      }
+      const freeTables = await loadWaitingListFreeTables(tx, slotId, now);
 
       const allocation = allocateTables(freeTables, partySize);
       if (!allocation) {
@@ -146,6 +143,5 @@ export async function createBooking(input: CreateBookingInput) {
         })),
       };
     },
-    { behavior: "immediate" },
   );
 }

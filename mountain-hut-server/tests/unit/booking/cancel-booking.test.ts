@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { cancelBooking } from "#src/booking/services/cancel-booking";
 import { db } from "#src/db/database";
+import { reconcileWaitingListSlot } from "#src/waiting-list/offer-reconciliation";
+
+vi.mock("#src/waiting-list/offer-reconciliation", () => ({
+  reconcileWaitingListSlot: vi.fn().mockResolvedValue([]),
+}));
 
 // Mock db
 vi.mock("#src/db/database", () => ({
@@ -88,6 +93,7 @@ describe("cancelBooking (Unit Tests)", () => {
     expect(result).toEqual({ id: 100, status: "CANCELED" });
     expect(mockUpdateSet).toHaveBeenCalledWith({ status: "CANCELED" });
     expect(mockUpdateWhere).toHaveBeenCalledTimes(1);
+    expect(reconcileWaitingListSlot).toHaveBeenCalledWith(expect.anything(), 50);
   });
 
   it("throws 404 if user does not exist", async () => {

@@ -45,6 +45,9 @@ tags:
   - name: Menus
     description: Menus offered by the hut
 
+  - name: Waiting list
+    description: Hiker waiting list requests and offers
+
 paths:
   /api/v1/auth/register:
     post:
@@ -951,6 +954,174 @@ paths:
         "400":
           $ref: "#/components/responses/InvalidRequest"
 
+
+  /api/v1/waiting-list:
+    post:
+      tags: [Waiting list]
+      summary: Join a waiting list
+      description: |
+        Roles: HIKER. Joining closes two hours before the slot.
+        The party must fit the configured capacity but not the currently available seats.
+      operationId: joinWaitingList
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBookingRequest"
+      responses:
+        "201":
+          description: Waiting list request created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WaitingListEntry"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: User or slot not found
+        "409":
+          description: Deadline, capacity or existing request conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/v1/waiting-list/mine:
+    get:
+      tags: [Waiting list]
+      summary: List my active waiting list requests
+      description: |
+        Roles: HIKER. Returns only the authenticated user's active requests
+        and unexpired offers, ordered by slot date and time.
+      operationId: listMyWaitingList
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Active waiting list requests
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WaitingListEntry"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/waiting-list/{entryId}/accept:
+    post:
+      tags: [Waiting list]
+      summary: Accept my waiting list offer
+      description: "Roles: HIKER. Accept before the offer expires or the slot starts."
+      operationId: acceptWaitingListOffer
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: entryId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: The offer converted to a placed booking
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedBooking"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Offer not found or belongs to another hiker
+        "409":
+          description: Offer is not active, has expired, or its seats are unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/v1/waiting-list/{entryId}/decline:
+    post:
+      tags: [Waiting list]
+      summary: Decline my waiting list offer
+      description: "Roles: HIKER. Declining releases the held seats to the next suitable request."
+      operationId: declineWaitingListOffer
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: entryId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Offer declined
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeclinedWaitingListEntry"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Offer not found or belongs to another hiker
+        "409":
+          description: Offer is not active or has expired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/v1/waiting-list/{entryId}:
+    delete:
+      tags: [Waiting list]
+      summary: Withdraw my waiting list request
+      description: "Roles: HIKER. Releases any held seats."
+      operationId: withdrawWaitingList
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: entryId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Request withdrawn
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WithdrawnWaitingListEntry"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Request not found or belongs to another hiker
+
 components:
   securitySchemes:
     sessionCookie:
@@ -1737,3 +1908,60 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MealMenu"
+
+    WaitingListEntry:
+      type: object
+      required: [id, slotId, date, from, to, partySize, description, allergens, status, offerExpiresAt, createdAt]
+      properties:
+        id:
+          type: integer
+        slotId:
+          type: integer
+        date:
+          $ref: "#/components/schemas/Date"
+        from:
+          $ref: "#/components/schemas/Time"
+        to:
+          $ref: "#/components/schemas/Time"
+        partySize:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        description:
+          type: string
+          nullable: true
+        allergens:
+          type: array
+          items:
+            $ref: "#/components/schemas/Allergen"
+        status:
+          type: string
+          enum: [WAITING, OFFERED]
+        offerExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Six hours after the offer, capped at slot start.
+        createdAt:
+          type: string
+          format: date-time
+
+    WithdrawnWaitingListEntry:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: integer
+        status:
+          type: string
+          enum: [WITHDRAWN]
+
+    DeclinedWaitingListEntry:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: integer
+        status:
+          type: string
+          enum: [DECLINED]

@@ -119,16 +119,19 @@ test.describe("MH-08 / MH-110: Cancel a booking E2E", () => {
     await expect(page.getByRole("status")).toHaveText(
       "Your booking has been cancelled.",
     );
-    const history = page
-      .getByRole("heading", { name: "Past & cancelled" })
-      .locator("..");
-    await expect(history.getByText("Cancelled", { exact: true })).toBeVisible();
     await expect(page.getByText("No upcoming bookings.")).toBeVisible();
+    // MH-269: past and cancelled bookings have their own tab
+    await page.getByRole("tab", { name: /^Past/ }).click();
+    const history = page.getByRole("tabpanel", {
+      name: "Past and cancelled bookings",
+    });
+    await expect(history.getByText("Cancelled", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Delete", exact: true }),
     ).toHaveCount(0);
 
     // The cancellation survives a page reload and has changed persisted state.
+    // With no upcoming booking left, the page opens on the Past tab.
     await page.reload();
     await expect(history.getByText("Cancelled", { exact: true })).toBeVisible();
 

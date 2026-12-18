@@ -377,3 +377,33 @@ export const reservationNotificationsTable = sqliteTable(
     createdAt: text("created_at").notNull(),
   },
 );
+
+// MH-265: a queued request is independent of confirmed table reservations.
+export const WAITING_LIST_STATUSES = ["WAITING", "OFFERED"] as const;
+export type WaitingListStatus = (typeof WAITING_LIST_STATUSES)[number];
+
+export const waitingListTable = sqliteTable("waiting_list", {
+  id: int().primaryKey({ autoIncrement: true }),
+  userId: int("user_id").notNull()
+    .references(() => usersTable.id, { onDelete: "cascade" }),
+  slotId: int("slot_id").notNull()
+    .references(() => timeSlotTable.id, { onDelete: "cascade" }),
+  partySize: int("party_size").notNull(),
+  description: text(),
+  allergenIds: text("allergen_ids", { mode: "json" }).$type<number[]>()
+    .notNull().default(sql`'[]'`),
+  createdAt: text("created_at").notNull(),
+  status: text().notNull().$type<WaitingListStatus>().default("WAITING"),
+  offerExpiresAt: text("offer_expires_at"),
+  offerEmailSentAt: text("offer_email_sent_at"),
+  allocation: text({ mode: "json" }).$type<Array<{ tableId: number; seats: number }>>()
+    .notNull().default(sql`'[]'`),
+}, (t) => [
+  unique().on(t.userId, t.slotId),
+  check("waiting_list_party_size_check", sql`${t.partySize} BETWEEN 1 AND 1000`),
+  check("waiting_list_status_check", sql`${t.status} IN ('WAITING', 'OFFERED')`),
+  check("waiting_list_offer_state_check", sql`
+    (${t.status} = 'WAITING' AND ${t.offerExpiresAt} IS NULL AND ${t.offerEmailSentAt} IS NULL)
+    OR (${t.status} = 'OFFERED' AND ${t.offerExpiresAt} IS NOT NULL)
+  `),
+]);

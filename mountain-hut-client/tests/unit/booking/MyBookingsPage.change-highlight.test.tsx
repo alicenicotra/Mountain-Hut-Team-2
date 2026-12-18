@@ -25,6 +25,10 @@ vi.mock('../../../src/slots/api/slots-api.ts', () => ({
   getTables: vi.fn(),
 }))
 
+vi.mock('../../../src/booking/api/waiting-list-api.ts', () => ({
+  getMyWaitingList: vi.fn(async () => []),
+}))
+
 function booking(overrides: Partial<MyBooking> = {}): MyBooking {
   const day = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000)
   const date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`

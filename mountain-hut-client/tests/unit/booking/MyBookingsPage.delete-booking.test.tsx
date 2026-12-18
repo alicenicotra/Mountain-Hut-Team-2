@@ -7,6 +7,11 @@ import { cancelBooking, getMyBookings } from '../../../src/booking/api/bookings-
 import { getTables } from '../../../src/slots/api/slots-api.ts'
 import type { MyBooking } from '../../../src/booking/types/booking.ts'
 
+// MH-269: the page also loads the waiting list; empty here
+vi.mock('../../../src/booking/api/waiting-list-api.ts', () => ({
+  getMyWaitingList: vi.fn().mockResolvedValue([]),
+}))
+
 vi.mock('../../../src/booking/api/bookings-api.ts', () => ({
   getMyBookings: vi.fn(),
   cancelBooking: vi.fn(),

@@ -9,7 +9,6 @@ import {
 } from "../repositories/booking-repository.ts";
 import { AllergenRepository } from "#src/menus/allergens/allergen-repository";
 import { and, eq, inArray } from "drizzle-orm";
-import { db } from "../../db/database.ts";
 import {
   reservationAllergensTable,
   reservationsTable,
@@ -17,6 +16,11 @@ import {
 } from "../../db/schema.ts";
 import { describeBookingChanges } from "../rules/booking-changes.ts";
 import { allocateTables } from "../rules/allocation.ts";
+import {
+  findWaitingListRequest,
+  loadActiveOfferHolds,
+} from "../../waiting-list/waiting-list-capacity.ts";
+import { withOfferTransaction } from "../../waiting-list/offer-engine.ts";
 import { calculateFreeTables } from "../rules/free-tables.ts";
 import { BookingError } from "./booking.ts";
 import { hutSlotStartMs } from "../rules/booking-rules.ts";
@@ -52,8 +56,8 @@ export async function changeBooking(input: ChangeBookingInput) {
 export async function changeBookingWithDetails(input: ChangeBookingInput) {
   const { bookingId, userId } = input;
 
-  return db.transaction(
-    async (tx) => {
+  return withOfferTransaction(
+    async (tx, reconcile) => {
       const { isStaff, selected } = await requirePlacedBookingForActor(
         tx,
         userId,
@@ -149,6 +153,24 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
         }
       }
 
+      await reconcile(slotId, now);
+
+      const waitingRequest = await findWaitingListRequest(
+        tx, ownerId, slotId,
+      );
+
+      if (waitingRequest) {
+        const message = waitingRequest.status === "OFFERED"
+          ? (isStaff
+            ? "This hiker already has a pending waiting list offer for this time slot"
+            : "You already have a waiting list offer for this time slot. Accept it in My bookings")
+          : (isStaff
+            ? "This hiker already has a waiting list request for this time slot"
+            : "You already have a waiting list request for this time slot");
+
+        throw new BookingError(409, message);
+      }
+
       const configuredTables = await loadConfiguredTables(tx, slotId);
 
       const activeReservations = await tx
@@ -165,13 +187,14 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
       // Reallocate our own seats when editing the original slot; avoid counting
       // them as occupied while still counting everybody else's reservations.
       const originalIds = new Set(originalRows.map((row) => row.id));
-      const freeTables = calculateFreeTables(
-        configuredTables,
-        activeReservations.filter(
+      const holds = await loadActiveOfferHolds(tx, [slotId], now);
+      const freeTables = calculateFreeTables(configuredTables, [
+        ...activeReservations.filter(
           (reservation) =>
             slotId !== selected.slotId || !originalIds.has(reservation.id),
         ),
-      );
+        ...holds,
+      ]);
       const allocation = allocateTables(freeTables, partySize);
       if (!allocation) {
         throw new BookingError(
@@ -255,6 +278,9 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
         );
       }
 
+      // Moving a booking or reducing its party can release seats.
+      await reconcile(selected.slotId, new Date());
+
       const allergensChanged =
         allergens.length !== originalAllergens.length ||
         allergens.some(({ id }) => !originalAllergens.some((a) => a.id === id));
@@ -321,6 +347,5 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
         booking,
       };
     },
-    { behavior: "immediate" },
   );
 }
