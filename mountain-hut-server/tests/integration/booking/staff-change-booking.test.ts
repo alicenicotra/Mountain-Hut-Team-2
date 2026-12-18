@@ -447,6 +447,119 @@ describe("PATCH /api/v1/bookings/:bookingId", () => {
     expect(own.statusCode).toBe(200);
     expect(own.json().partySize).toBe(3);
   });
+
+  it("requires authentication (401), allows WARDEN, and returns 404 for unknown booking", async () => {
+    const futureDate = formatHutDate(5);
+    const [t4] = await testDb
+      .insert(tablesTable)
+      .values([{ code: "T4", seats: 4 }])
+      .returning();
+    const [slot] = await testDb
+      .insert(timeSlotTable)
+      .values([{ date: futureDate, from: "19:00", to: "21:00" }])
+      .returning();
+    await testDb
+      .insert(tableAvailabilityTable)
+      .values({ slotId: slot.id, tableId: t4.id });
+
+    const [booking] = await testDb
+      .insert(reservationsTable)
+      .values({
+        userId: hiker.id,
+        slotId: slot.id,
+        tableId: t4.id,
+        partySize: 2,
+        status: "PLACED",
+      })
+      .returning();
+
+    const unauth = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/bookings/${booking.id}`,
+      payload: { partySize: 3 },
+    });
+    expect(unauth.statusCode).toBe(401);
+
+    const missing = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/bookings/999999",
+      headers: { cookie: employeeCookie },
+      payload: { partySize: 3 },
+    });
+    expect(missing.statusCode).toBe(404);
+
+    const warden = await seedRandomUserWithRole(testDb, "WARDEN");
+    const wardenCookie = await loginAndGetCookie(
+      app,
+      warden.email,
+      TEST_PASSWORD,
+    );
+    const wardenRes = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/bookings/${booking.id}`,
+      headers: { cookie: wardenCookie },
+      payload: { partySize: 4 },
+    });
+    expect(wardenRes.statusCode).toBe(200);
+    expect(wardenRes.json().partySize).toBe(4);
+  });
+
+  it("rearranges tables when shrinking a multi-table booking, freeing seats for another reservation", async () => {
+    const nearDate = formatHutDate(1);
+    const [t2, t4] = await testDb
+      .insert(tablesTable)
+      .values([
+        { code: "T2", seats: 2 },
+        { code: "T4", seats: 4 },
+      ])
+      .returning();
+    const [slot] = await testDb
+      .insert(timeSlotTable)
+      .values([{ date: nearDate, from: "19:00", to: "21:00" }])
+      .returning();
+    await testDb.insert(tableAvailabilityTable).values([
+      { slotId: slot.id, tableId: t2.id },
+      { slotId: slot.id, tableId: t4.id },
+    ]);
+
+    // Staff books 5 seats (uses both T2 and T4)
+    const createRes = await app.inject({
+      method: "POST",
+      url: "/api/v1/staff/bookings",
+      headers: { cookie: employeeCookie },
+      payload: {
+        hikerId: hiker.id,
+        slotId: slot.id,
+        partySize: 5,
+      },
+    });
+    expect(createRes.statusCode).toBe(StatusCodes.CREATED);
+    const bookingId = createRes.json().reservations[0].reservationId as number;
+
+    // Shrink partySize from 5 down to 2 -> frees T4
+    const shrinkRes = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/bookings/${bookingId}`,
+      headers: { cookie: employeeCookie },
+      payload: { partySize: 2 },
+    });
+    expect(shrinkRes.statusCode).toBe(StatusCodes.OK);
+    expect(shrinkRes.json().partySize).toBe(2);
+
+    // Another hiker can now book the freed 4-seat table in the same slot
+    const secondRes = await app.inject({
+      method: "POST",
+      url: "/api/v1/staff/bookings",
+      headers: { cookie: employeeCookie },
+      payload: {
+        hikerId: otherHiker.id,
+        slotId: slot.id,
+        partySize: 4,
+      },
+    });
+    expect(secondRes.statusCode).toBe(StatusCodes.CREATED);
+    expect(secondRes.json().partySize).toBe(4);
+  });
 });
 
 describe("MH-16: staff changes and waiting list", () => {

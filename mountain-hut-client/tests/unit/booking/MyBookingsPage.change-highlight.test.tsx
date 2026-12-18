@@ -25,6 +25,10 @@ vi.mock('../../../src/slots/api/slots-api.ts', () => ({
   getTables: vi.fn(),
 }))
 
+vi.mock('../../../src/booking/api/waiting-list-api.ts', () => ({
+  getMyWaitingList: vi.fn(async () => []),
+}))
+
 function booking(overrides: Partial<MyBooking> = {}): MyBooking {
   const day = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000)
   const date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
@@ -104,6 +108,22 @@ describe('MyBookingsPage — reservation changes (MH-245)', () => {
     await waitFor(() => expect(markReservationNotificationRead).toHaveBeenCalledWith(1))
     expect(markReservationNotificationRead).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.getByTestId('unread')).toHaveTextContent('0'))
+    expect(screen.getByText('Changed')).toBeInTheDocument()
+  })
+
+  it('does not retry in a loop when marking as read fails, only after the next poll', async () => {
+    vi.mocked(getMyBookings).mockResolvedValue([booking()])
+    vi.mocked(listReservationNotifications).mockResolvedValue([notification({ id: 1 })])
+    vi.mocked(markReservationNotificationRead).mockRejectedValue(new Error('offline'))
+    renderPage()
+
+    await screen.findByText('Changed')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100))) // time for a loop to show up
+    expect(markReservationNotificationRead).toHaveBeenCalledTimes(1)
+    expect(listReservationNotifications).toHaveBeenCalledTimes(1)
+
+    await act(async () => screen.getByTestId('unread').click())
+    await waitFor(() => expect(markReservationNotificationRead).toHaveBeenCalledTimes(2))
     expect(screen.getByText('Changed')).toBeInTheDocument()
   })
 
