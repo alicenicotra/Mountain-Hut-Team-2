@@ -1,7 +1,7 @@
 import type { Allergen } from "./booking.ts";
 
-// Story MH-16: a request "on hold" for a full slot. The backend (MH-265, MH-266, MH-267)
-// is not merged yet: this is the contract agreed in the group chat.
+// Story MH-16: a request "on hold" for a full slot.
+// Backend: #138 (join, list, withdraw, offers) and #145 (accept, decline).
 
 // WAITING: in the queue. OFFERED: seats were freed and are held for this hiker until offerExpiresAt.
 // Expired, declined, withdrawn and accepted requests are no longer listed.
@@ -23,13 +23,8 @@ export interface WaitingListEntry {
 }
 
 // --- POST /api/v1/waiting-list ---
-// The answer is the stored request (backend PR #138): it has no date or times, only the slot id
-export interface JoinWaitingListResult {
-  id: number;
-  slotId: number;
-  partySize: number;
-  status: WaitingListStatus;
-}
+// The answer is the stored request, in the same shape as the list
+export type JoinWaitingListResult = WaitingListEntry;
 
 export interface JoinWaitingListRequest {
   slotId: number;

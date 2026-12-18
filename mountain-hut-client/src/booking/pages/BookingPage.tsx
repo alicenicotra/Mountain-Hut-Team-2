@@ -266,7 +266,7 @@ export default function BookingPage() {
       if (selectedFullSlot) {
         await joinWaitingList(Number(slotId), partySize, extras);
         clearBookingDraft();
-        // the confirmation shows what the hiker chose: the server answer has no date or times
+        // the confirmation shows what the hiker chose
         setJoined({
           date,
           from: selectedFullSlot.from,

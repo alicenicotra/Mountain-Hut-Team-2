@@ -36,17 +36,18 @@ const ENTRY = {
   createdAt: '2026-12-14T10:00:00.000Z',
 }
 
-// the answer to a join (backend PR #138): the stored request, with no date or times
+// the answer to a join: the stored request
 const JOINED = {
   id: 7,
-  userId: 1,
   slotId: 15,
+  date: '2026-12-18',
+  from: '12:00',
+  to: '14:00',
   partySize: 4,
   description: null,
-  allergenIds: [],
+  allergens: [],
   status: 'WAITING',
   offerExpiresAt: null,
-  allocation: [],
   createdAt: '2026-12-14T10:00:00.000Z',
 }
 

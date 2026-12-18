@@ -19,7 +19,8 @@ export function useMyWaitingList() {
       })
       .catch((err: Error) => {
         if (ignore) return;
-        // 404: the server has no waiting list API yet (MH-265), so there is nothing to show, not an error
+        // 404: a server without the waiting list API, so there is nothing to show, not an error.
+        // To remove once the MH-16 backend is in dev
         if (err instanceof ApiError && err.status === 404) {
           setEntries([]);
           setError(null);

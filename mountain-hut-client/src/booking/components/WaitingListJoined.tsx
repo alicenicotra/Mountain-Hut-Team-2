@@ -9,7 +9,7 @@ import { people } from "../../shared/utils/formatting.ts";
 const wideSecondaryButton =
   "w-full inline-flex items-center justify-center gap-2 px-7 py-3 text-base font-semibold text-stone-700 bg-white hover:bg-stone-50 border border-stone-300 rounded-xl transition-colors cursor-pointer";
 
-// What the hiker asked for: the server answer has no date or times
+// What the hiker asked for, as chosen in the booking form
 export interface JoinedRequest {
   date: string; // "YYYY-MM-DD"
   from: string; // "HH:MM"
