@@ -189,7 +189,7 @@ export async function cancelBookingByWardenWithDetails(
       reason,
     });
     if (!notification) {
-      throw new BookingError(500, "Reservation cancellation notification could not be created");
+      throw new Error("Reservation cancellation notification could not be created");
     }
 
     return {
