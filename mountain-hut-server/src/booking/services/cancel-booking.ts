@@ -1,13 +1,12 @@
 import { requireOwnedPlacedBooking } from "./booking-guards.ts";
 import { getReservationAllergenNames } from "../repositories/booking-repository.ts";
 import { and, eq } from "drizzle-orm";
-import { db } from "../../db/database.ts";
 import {
   reservationsTable,
   timeSlotTable,
 } from "../../db/schema.ts";
 import { BookingError } from "./booking.ts";
-import { reconcileWaitingListSlot } from "../../waiting-list/offer-engine.ts";
+import { withOfferTransaction } from "../../waiting-list/offer-engine.ts";
 
 export interface CancelBookingInput {
   bookingId: number;
@@ -40,7 +39,7 @@ export async function cancelBooking(
 export async function cancelBookingWithDetails(input: CancelBookingInput) {
   const { bookingId, userId } = input;
 
-  return db.transaction(async (tx) => {
+  return withOfferTransaction(async (tx, reconcile) => {
     const selected = await requireOwnedPlacedBooking(
       tx, userId, bookingId, "cancel",
     );
@@ -80,7 +79,7 @@ export async function cancelBookingWithDetails(input: CancelBookingInput) {
         bookingCondition,
       );
 
-    await reconcileWaitingListSlot(tx, selected.slotId);
+    await reconcile(selected.slotId);
 
     return {
       cancellation: {
@@ -92,5 +91,5 @@ export async function cancelBookingWithDetails(input: CancelBookingInput) {
       description: selected.description,
       allergens,
     };
-  }, { behavior: "immediate" });
+  });
 }

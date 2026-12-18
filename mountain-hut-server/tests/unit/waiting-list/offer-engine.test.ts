@@ -351,3 +351,20 @@ describe("waiting-list offer engine and capacity", () => {
     await expect(joinWaitingList(request)).rejects.toMatchObject({ statusCode: 409 });
   });
 });
+
+describe("waiting-list reconciliation edge cases", () => {
+  it("removes orphaned requests if a legacy database lacks the slot", async () => {
+    const f = await fixture();
+    const client = testDb.instance!.client;
+    await client.execute("PRAGMA foreign_keys = OFF");
+    try {
+      await f.db.insert(waitingListTable).values({
+        userId: f.users[0].id, slotId: 9999, partySize: 1, createdAt: now.toISOString(),
+      });
+    } finally {
+      await client.execute("PRAGMA foreign_keys = ON");
+    }
+    await expect(processWaitingListSlot(9999, now)).resolves.toEqual([]);
+    expect(await f.db.select().from(waitingListTable)).toEqual([]);
+  });
+});

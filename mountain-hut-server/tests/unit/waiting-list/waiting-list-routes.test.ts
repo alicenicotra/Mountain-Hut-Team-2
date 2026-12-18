@@ -1,6 +1,7 @@
 import type { FastifyRequest } from "fastify";
 import Fastify from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EmailSender } from "#src/notifications/sender";
 vi.mock("#src/waiting-list/waiting-list-service", async () => {
   const { AppError } = await import("#src/shared/errors");
   return {
@@ -28,10 +29,14 @@ const decline = vi.mocked(declineWaitingListOffer);
 const join = vi.mocked(joinWaitingList);
 const list = vi.mocked(listMyWaitingList);
 const withdraw = vi.mocked(withdrawWaitingList);
+const emailSender: EmailSender = {
+  send: vi.fn().mockResolvedValue(undefined),
+};
 let app: ReturnType<typeof Fastify>;
 
 beforeEach(async () => {
   vi.resetAllMocks();
+  vi.mocked(emailSender.send).mockResolvedValue(undefined);
   app = Fastify({ logger: false });
   app.addHook("preHandler", async (request: FastifyRequest) => {
     const role = request.headers["x-test-role"];
@@ -39,7 +44,7 @@ beforeEach(async () => {
       request.user = { id: 7, type: role, name: "Test", surname: "Hiker", email: "test@example.com" } as NonNullable<typeof request.user>;
     }
   });
-  await app.register(waitingListRoutes, { prefix: "/api/v1" });
+  await app.register(waitingListRoutes, { prefix: "/api/v1", emailSender });
 });
 afterEach(async () => { await app.close(); });
 
@@ -199,6 +204,13 @@ describe("waiting-list HTTP contract", () => {
     expect(accepted.statusCode).toBe(200);
     expect(accepted.json()).toMatchObject({ status: "PLACED", userId: 7 });
     expect(accept).toHaveBeenCalledWith(7, 11);
+    expect(emailSender.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "test@example.com",
+        subject: "Booking confirmation MH-11",
+        text: expect.stringContaining("Party Size: 3"),
+      }),
+    );
 
     const declined = await app.inject({
       method: "POST",

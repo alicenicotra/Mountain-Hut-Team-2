@@ -231,6 +231,14 @@ describe("waiting-list offer lifecycle", () => {
       allergens: [{ id: 1, name: "Peanuts" }],
       reservations: [{ tableId: 1, seats: 3 }],
     });
+    const acceptedBooking = accepted.json();
+    const confirmationEmail = mail.mock.calls
+      .map(([message]) => message)
+      .find(({ to, subject }) =>
+        to === "small@example.test" &&
+        subject === `Booking confirmation MH-${acceptedBooking.reservations[0].reservationId}`
+      );
+    expect(confirmationEmail?.text).toContain("Party Size: 3");
 
     const waitingRows = await testDb.select().from(waitingListTable);
     expect(waitingRows).toEqual([]);
