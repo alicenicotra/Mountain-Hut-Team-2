@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useReducer, useState } from "react";
 import { getMyWaitingList } from "../api/waiting-list-api.ts";
-import { ApiError } from "../../shared/api/client.ts";
 import { isLiveOffer } from "../rules/waiting-list-rules.ts";
 import type { WaitingListEntry } from "../types/waiting-list.ts";
 
@@ -20,14 +19,7 @@ export function useMyWaitingList() {
       })
       .catch((err: Error) => {
         if (ignore) return;
-        // 404: a server without the waiting list API, so there is nothing to show, not an error.
-        // To remove once the MH-16 backend is in dev
-        if (err instanceof ApiError && err.status === 404) {
-          setEntries([]);
-          setError(null);
-        } else {
-          setError(err.message);
-        }
+        setError(err.message);
       });
     return () => {
       ignore = true;
