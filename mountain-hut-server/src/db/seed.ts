@@ -18,6 +18,7 @@ async function main() {
   console.log("Seeding database...");
 
   // Children first, otherwise the foreign keys block the deletes
+  await db.delete(schema.waitingListTable);
   await db.delete(schema.timeSlotMenuTable);
   await db.delete(schema.menuDishesTable);
   await db.delete(schema.dishAllergenTable);

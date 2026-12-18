@@ -17,6 +17,7 @@ import {
   tableAvailabilityTable,
   tablesTable,
   timeSlotTable,
+  waitingListTable,
 } from "#src/db/schema";
 import { getMockedDatabase } from "../helpers/db.ts";
 import { emailSender } from "#src/notifications/sender";
@@ -445,5 +446,183 @@ describe("PATCH /api/v1/bookings/:bookingId", () => {
     });
     expect(own.statusCode).toBe(200);
     expect(own.json().partySize).toBe(3);
+  });
+});
+
+describe("MH-16: staff changes and waiting list", () => {
+  async function setupSlots(partySize: number) {
+    const [table] = await testDb
+      .insert(tablesTable)
+      .values({ code: "WL-T4", seats: 4 })
+      .returning();
+
+    const [source, target] = await testDb
+      .insert(timeSlotTable)
+      .values([
+        { date: formatHutDate(4), from: "19:00", to: "21:00" },
+        { date: formatHutDate(5), from: "19:00", to: "21:00" },
+      ])
+      .returning();
+
+    await testDb.insert(tableAvailabilityTable).values([
+      { slotId: source.id, tableId: table.id },
+      { slotId: target.id, tableId: table.id },
+    ]);
+
+    const [booking] = await testDb
+      .insert(reservationsTable)
+      .values({
+        userId: hiker.id,
+        slotId: source.id,
+        tableId: table.id,
+        partySize,
+        status: "PLACED",
+      })
+      .returning();
+
+    return { table, source, target, booking };
+  }
+
+  it.each(["EMPLOYEE", "WARDEN"] as const)(
+    "prevents %s from consuming seats held by a waiting list offer",
+    async (role) => {
+      const { table, source, booking } = await setupSlots(2);
+
+      const cookie = role === "EMPLOYEE"
+        ? employeeCookie
+        : await loginAndGetCookie(
+            app,
+            (await seedRandomUserWithRole(testDb, "WARDEN")).email,
+            TEST_PASSWORD,
+          );
+
+      await testDb.insert(waitingListTable).values({
+        userId: otherHiker.id,
+        slotId: source.id,
+        partySize: 2,
+        createdAt: new Date().toISOString(),
+        status: "OFFERED",
+        offerExpiresAt: new Date(Date.now() + 3600000).toISOString(),
+        allocation: [{ tableId: table.id, seats: 2 }],
+      });
+
+      const res = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/bookings/${booking.id}`,
+        headers: { cookie },
+        payload: { partySize: 3 },
+      });
+
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toEqual({
+        error: "Not enough available seats for this time slot",
+      });
+
+      const rows = await testDb.select().from(reservationsTable);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        id: booking.id,
+        partySize: 2,
+        slotId: source.id,
+      });
+
+      const offers = await testDb.select().from(waitingListTable);
+      expect(offers).toHaveLength(1);
+      expect(offers[0]).toMatchObject({
+        status: "OFFERED",
+        allocation: [{ tableId: table.id, seats: 2 }],
+      });
+    },
+  );
+
+  it.each(["resize", "move"] as const)(
+    "creates a waiting list offer after staff %s releases seats",
+    async (operation) => {
+      const { table, source, target, booking } = await setupSlots(4);
+
+      await testDb.insert(waitingListTable).values({
+        userId: otherHiker.id,
+        slotId: source.id,
+        partySize: 2,
+        createdAt: new Date().toISOString(),
+        status: "WAITING",
+      });
+
+      const res = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/bookings/${booking.id}`,
+        headers: { cookie: employeeCookie },
+        payload: operation === "resize"
+          ? { partySize: 2 }
+          : { slotId: target.id },
+      });
+
+      expect(res.statusCode).toBe(200);
+
+      const offers = await testDb.select().from(waitingListTable);
+      expect(offers).toHaveLength(1);
+      expect(offers[0]).toMatchObject({
+        userId: otherHiker.id,
+        slotId: source.id,
+        status: "OFFERED",
+        allocation: [{ tableId: table.id, seats: 2 }],
+      });
+      expect(offers[0].offerExpiresAt).not.toBeNull();
+      expect(
+        Date.parse(offers[0].offerExpiresAt!),
+      ).toBeGreaterThan(Date.now());
+
+      const rows = await testDb.select().from(reservationsTable);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        id: booking.id,
+        userId: hiker.id,
+        slotId: operation === "resize" ? source.id : target.id,
+        partySize: operation === "resize" ? 2 : 4,
+      });
+    },
+  );
+
+  it("checks the booking owner's waiting list instead of the staff actor's", async () => {
+    const { table, source, target, booking } = await setupSlots(2);
+
+    await testDb.insert(waitingListTable).values({
+      userId: hiker.id,
+      slotId: target.id,
+      partySize: 2,
+      createdAt: new Date().toISOString(),
+      status: "OFFERED",
+      offerExpiresAt: new Date(Date.now() + 3600000).toISOString(),
+      allocation: [{ tableId: table.id, seats: 2 }],
+    });
+
+    const res = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/bookings/${booking.id}`,
+      headers: { cookie: employeeCookie },
+      payload: { slotId: target.id },
+    });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({
+      error: "This hiker already has a pending waiting list offer for this time slot",
+    });
+
+    const rows = await testDb.select().from(reservationsTable);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: booking.id,
+      userId: hiker.id,
+      slotId: source.id,
+      partySize: 2,
+    });
+
+    const offers = await testDb.select().from(waitingListTable);
+    expect(offers).toHaveLength(1);
+    expect(offers[0]).toMatchObject({
+      userId: hiker.id,
+      slotId: target.id,
+      status: "OFFERED",
+    });
   });
 });
