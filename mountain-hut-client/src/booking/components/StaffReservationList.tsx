@@ -2,6 +2,7 @@ import EditReservationForm from "./EditReservationForm.tsx";
 import Icon from "../../shared/components/Icon.tsx";
 import { secondaryButton } from "../../shared/styles.ts";
 import { formatDay } from "../../shared/utils/date.ts";
+import { slotHasStarted } from "../rules/booking-rules.ts";
 import { people, seats } from "../../shared/utils/formatting.ts";
 import type { StaffBooking } from "../types/booking.ts";
 
@@ -27,6 +28,10 @@ interface StaffReservationListProps {
   onEdit: (bookingId: number) => void;
   onCancelEdit: () => void;
   onSaved: (updated: StaffBooking) => void;
+  // story MH-15: only the warden cancels, so without this there is no Cancel button
+  onCancelReservation?: (booking: StaffBooking) => void;
+  // the reservation being canceled right now: until it ends, no other one can be canceled
+  cancelingId?: number | null;
 }
 
 // MH-249: the staff list of reservations, one row per booking
@@ -36,6 +41,8 @@ export default function StaffReservationList({
   onEdit,
   onCancelEdit,
   onSaved,
+  onCancelReservation,
+  cancelingId = null,
 }: StaffReservationListProps) {
   return (
     <ul aria-label="Reservations" className="space-y-3">
@@ -45,6 +52,10 @@ export default function StaffReservationList({
         const editing = editingId === booking.bookingId;
         // only placed reservations can change (MH-240)
         const editable = booking.status === "PLACED";
+        // story MH-15: no late change, so a reservation is canceled only before its slot starts
+        const cancelable =
+          onCancelReservation !== undefined && editable && !slotHasStarted(booking.date, booking.slot.from);
+        const canceling = cancelingId === booking.bookingId;
         return (
           <li
             key={booking.bookingId}
@@ -103,7 +114,7 @@ export default function StaffReservationList({
                 >
                   {status.label}
                 </span>
-                <div className="flex flex-wrap justify-end gap-2">
+                <div className="flex flex-col items-stretch gap-2">
                   {editable && !editing && (
                     <button
                       type="button"
@@ -113,6 +124,18 @@ export default function StaffReservationList({
                     >
                       <Icon name="pencil" className="h-4 w-4" />
                       Edit
+                    </button>
+                  )}
+                  {cancelable && !editing && (
+                    <button
+                      type="button"
+                      onClick={() => onCancelReservation?.(booking)}
+                      disabled={cancelingId !== null}
+                      aria-label={`Cancel reservation #${booking.bookingId}`}
+                      className={`${secondaryButton} border-red-600 px-3 py-1 text-red-700 hover:bg-red-50`}
+                    >
+                      <Icon name="trash" className="h-4 w-4" />
+                      {canceling ? "Canceling…" : "Cancel"}
                     </button>
                   )}
                 </div>

@@ -1346,3 +1346,114 @@ describe("MH-78: allergens integration (MH-05)", () => {
     );
   });
 });
+
+
+describe("MH-16 waiting list integration", () => {
+  const url = "/api/v1/waiting-list";
+
+  it("joins, lists and withdraws a request using real authenticated sessions", async () => {
+    const cookie = await cookieFor(2);
+    const otherCookie = await cookieFor(4);
+
+    await testDb.insert(reservationsTable).values({
+      userId: 1,
+      slotId: 3,
+      tableId: 1,
+      partySize: 1,
+      status: "PLACED",
+    });
+
+    const joined = await app.inject({
+      method: "POST",
+      url,
+      headers: { cookie },
+      payload: {
+        slotId: 3,
+        partySize: 2,
+        description: "No milk",
+        allergenIds: [1],
+      },
+    });
+
+    expect(joined.statusCode).toBe(201);
+    const entry = joined.json();
+
+    expect(entry).toMatchObject({
+      slotId: 3,
+      date: futureDate,
+      from: "19:00",
+      to: "21:00",
+      partySize: 2,
+      description: "No milk",
+      allergens: [{ id: 1, name: "Milk" }],
+      status: "WAITING",
+      offerExpiresAt: null,
+    });
+
+    expect(entry).not.toHaveProperty("userId");
+    expect(entry).not.toHaveProperty("allocation");
+
+    const mine = await app.inject({
+      method: "GET",
+      url: `${url}/mine`,
+      headers: { cookie },
+    });
+
+    expect(mine.statusCode).toBe(200);
+    expect(mine.json()).toEqual([entry]);
+
+    const other = await app.inject({
+      method: "GET",
+      url: `${url}/mine`,
+      headers: { cookie: otherCookie },
+    });
+
+    expect(other.statusCode).toBe(200);
+    expect(other.json()).toEqual([]);
+
+    const unauthorizedWithdrawal = await app.inject({
+      method: "DELETE",
+      url: `${url}/${entry.id}`,
+      headers: { cookie: otherCookie },
+    });
+    expect(unauthorizedWithdrawal.statusCode).toBe(404);
+
+    const withdrawn = await app.inject({
+      method: "DELETE",
+      url: `${url}/${entry.id}`,
+      headers: { cookie },
+    });
+
+    expect(withdrawn.statusCode).toBe(200);
+    expect(withdrawn.json()).toEqual({
+      id: entry.id,
+      status: "WITHDRAWN",
+    });
+
+    const empty = await app.inject({
+      method: "GET",
+      url: `${url}/mine`,
+      headers: { cookie },
+    });
+
+    expect(empty.statusCode).toBe(200);
+    expect(empty.json()).toEqual([]);
+  });
+
+  it("protects the waiting list with authentication and roles", async () => {
+    const guest = await app.inject({
+      method: "GET",
+      url: `${url}/mine`,
+    });
+
+    expect(guest.statusCode).toBe(401);
+
+    const staff = await app.inject({
+      method: "GET",
+      url: `${url}/mine`,
+      headers: { cookie: await cookieFor(3) },
+    });
+
+    expect(staff.statusCode).toBe(403);
+  });
+});

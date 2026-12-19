@@ -52,11 +52,6 @@ export function isEvening(from: string): boolean {
   return Number(from.slice(0, 2)) >= 16;
 }
 
-// True once the start time of the slot has passed. UX hint only, the backend decides
-export function slotHasStarted(date: string, from: string, now: Date = new Date()): boolean {
-  return new Date(`${date}T${from}`).getTime() <= now.getTime();
-}
-
 // Accepts what people type ("12:30", "12.30", "1230", "930", "9") and returns
 // "HH:MM", or null when it is not a valid time
 export function normalizeTime(input: string): string | null {
