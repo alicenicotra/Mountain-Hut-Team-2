@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 import { formatHikeTime } from '../../src/hikes/utils/hike-time.ts'
+import { unique, uniquePhone } from '../utils.ts'
 
 // From the backend seed, see the server README
 const EMPLOYEE = { email: 'test.employee@example.com', password: 'Password123!' }
@@ -8,12 +9,6 @@ const PASSWORD = 'Password123!'
 
 const SECOND = 1000
 const HOUR = 60 * 60 * SECOND
-
-// Different for each test, so that runs don't clash with each other
-const unique = (name: string) => `${name} ${randomUUID().slice(0, 8)}`
-
-// Every hiker gets their own phone, so the card shows exactly this number
-const uniquePhone = () => `+39333${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`
 
 async function logIn(page: Page, email: string, password: string) {
   await page.goto('/login')

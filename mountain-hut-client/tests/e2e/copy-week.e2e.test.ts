@@ -5,7 +5,7 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
-import { uniquePhone } from "./test-data.ts";
+import { uniquePhone } from "../utils.ts";
 
 // From the backend seed, see the server README
 const EMPLOYEE = {

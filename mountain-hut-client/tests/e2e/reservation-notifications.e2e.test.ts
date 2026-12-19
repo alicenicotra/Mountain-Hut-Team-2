@@ -7,7 +7,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { clickNavMenuItem } from "./navbar.ts";
-import { uniquePhone } from "./test-data.ts";
+import { uniquePhone } from "../utils.ts";
 
 // MH-14 / MH-245: staff edits send reservation notifications to the hiker
 // (toast, navbar badge and highlighted change in My bookings).

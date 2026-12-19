@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 import { formatEmergencyTime } from '../../src/hikes/utils/emergency-text.ts'
-import { uniquePhone } from './test-data.ts'
+import { uniquePhone } from '../utils.ts'
 
 // MH-263: E2E tests of story MH-25 (access emergency details)
 

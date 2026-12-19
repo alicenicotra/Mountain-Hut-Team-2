@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type APIRequestContext, type Page, type PlaywrightWorkerArgs } from '@playwright/test'
-import { uniquePhone } from './test-data.ts'
+import { uniquePhone } from '../utils.ts'
 
 // E2E tests for the staff dashboard (MH-173, story MH-12): the month and week
 // calendar with booked and free seats. Every test creates its own slots on a

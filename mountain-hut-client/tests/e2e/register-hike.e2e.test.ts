@@ -6,7 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { SUGGESTED_ROUTES } from "../../src/hikes/utils/suggested-routes.ts";
-import { uniquePhone } from "./test-data.ts";
+import { uniquePhone } from "../utils.ts";
 import { clickNavMenuItem } from "./navbar.ts";
 
 // From the backend seed, see the server README

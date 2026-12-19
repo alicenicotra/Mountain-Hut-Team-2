@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type APIRequestContext, type Page, type PlaywrightWorkerArgs } from '@playwright/test'
-import { uniquePhone } from './test-data.ts'
+import { uniquePhone } from '../utils.ts'
 
 // MH-201: E2E tests for story MH-12 "Monitor occupancy". Every test creates its
 // own slot (on a free far away day) and hikers through the API, and only checks

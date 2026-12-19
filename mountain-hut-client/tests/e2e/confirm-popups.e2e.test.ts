@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
-import { uniquePhone } from "./test-data.ts";
+import { uniquePhone } from "../utils.ts";
 
 // MH-180: deleting a booking and logging out ask for confirmation first.
 // Fresh hikers for isolation; the booking uses the seeded 19:00 slot for tomorrow.
