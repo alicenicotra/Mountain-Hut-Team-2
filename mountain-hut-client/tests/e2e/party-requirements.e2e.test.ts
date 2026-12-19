@@ -1,13 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
+import { toDateString } from '../utils.ts'
 
 // Serial mode so tests don't compete for time slot table capacity
 test.describe.configure({ mode: 'serial' })
-
-function toDateString(d: Date): string {
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mm}-${dd}`
-}
 
 async function registerAndLoginHiker(page: Page) {
   const id = Date.now() + Math.floor(Math.random() * 1000)

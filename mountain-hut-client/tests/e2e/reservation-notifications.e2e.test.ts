@@ -7,7 +7,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { clickNavMenuItem } from "./navbar.ts";
-import { uniquePhone } from "../utils.ts";
+import { hutDate, toDateString, uniquePhone } from "../utils.ts";
 
 // MH-14 / MH-245: staff edits send reservation notifications to the hiker
 // (toast, navbar badge and highlighted change in My bookings).
@@ -33,27 +33,6 @@ interface Hiker {
 interface Credentials {
   email: string;
   password: string;
-}
-
-function hutDate(): string {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone: HUT_TIME_ZONE,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    })
-      .formatToParts(new Date())
-      .map((part) => [part.type, part.value]),
-  );
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
-
-// "YYYY-MM-DD" in local time
-function toDateString(d: Date): string {
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
 function tomorrowDate(): string {

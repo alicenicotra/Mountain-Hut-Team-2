@@ -5,29 +5,15 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
+import { HUT_TIME_ZONE, hutDate } from "../utils.ts";
 
 const EMPLOYEE = {
   email: "test.employee@example.com",
   password: "Password123!",
 };
 const PASSWORD = "Password123!";
-const HUT_TIME_ZONE = "Europe/Rome";
 
 test.use({ timezoneId: HUT_TIME_ZONE });
-
-function hutDate(): string {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone: HUT_TIME_ZONE,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    })
-      .formatToParts(new Date())
-      .map((part) => [part.type, part.value]),
-  );
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
 
 function freeDay(): string {
   const d = new Date(`${hutDate()}T12:00:00Z`);

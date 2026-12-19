@@ -2,6 +2,15 @@
 
 import { randomUUID } from 'node:crypto'
 
+//
+// SHARED VARIABLES
+//
+export const HUT_TIME_ZONE = "Europe/Rome";
+
+//
+// FORMATTING
+//
+
 let counter = 0;
 
 /**
@@ -20,4 +29,33 @@ export function uniquePhone(): string {
   */
 export function unique(name: string) {
 return `${name} ${randomUUID().slice(0, 8)}`;
+}
+
+
+
+/**
+  * @
+  */
+export function hutDate(): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: HUT_TIME_ZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    })
+      .formatToParts(new Date())
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+
+/**
+  * @returns a "YYYY-MM-DD" date in local time
+  */
+export function toDateString(d: Date): string {
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}`;
 }

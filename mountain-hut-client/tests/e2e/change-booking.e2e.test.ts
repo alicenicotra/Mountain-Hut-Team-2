@@ -1,12 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { clickNavMenuItem } from './navbar.ts'
-
-// "YYYY-MM-DD" in local time
-function toDateString(d: Date): string {
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mm}-${dd}`
-}
+import { toDateString } from '../utils.ts'
 
 function getEditableDate(): Date {
   const editable = new Date()
