@@ -1,19 +1,15 @@
 import { randomUUID } from "node:crypto";
-import {
-  test,
-  expect,
-  type APIRequestContext,
-  type Page,
-} from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { clickNavMenuItem } from "./navbar.ts";
-
-// From the backend seed, see the server README
-const EMPLOYEE = {
-  email: "test.employee@example.com",
-  password: "Password123!",
-};
-const PASSWORD = "Password123!";
-const HUT_TIME_ZONE = "Europe/Rome";
+import {
+  apiLogIn,
+  EMPLOYEE,
+  farFutureDay,
+  HUT_TIME_ZONE,
+  hutInstant,
+  logIn,
+  registerHiker,
+} from "../utils.ts";
 
 // The backend reads slot times as hut time, also when CI runs in UTC
 test.use({ timezoneId: HUT_TIME_ZONE });
@@ -38,14 +34,6 @@ function hutNow() {
   };
 }
 
-// "YYYY-MM-DD" of a far away day, different for each test, so that runs don't
-// clash with each other or with the seed
-function freeDay(): string {
-  const d = new Date(`${hutNow().date}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 365 + Math.floor(Math.random() * 30000));
-  return d.toISOString().slice(0, 10);
-}
-
 const toTime = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
@@ -54,34 +42,6 @@ interface Hiker {
   surname: string;
   email: string;
   phone: string;
-}
-
-// A new hiker for each test: the search matches whole values, so they must be unique
-async function registerHiker(request: APIRequestContext): Promise<Hiker> {
-  const id = randomUUID().replaceAll("-", "").slice(0, 10);
-  const hiker = {
-    name: `Anna${id}`,
-    surname: `Hiker${id}`,
-    email: `e2e.hiker.${id}@example.com`,
-    phone: `+39${String(Math.floor(Math.random() * 1e10)).padStart(10, "0")}`,
-  };
-  const res = await request.post("/api/v1/auth/register", {
-    data: {
-      email: hiker.email,
-      password: PASSWORD,
-      name: hiker.name,
-      surname: hiker.surname,
-      phoneNumber: hiker.phone,
-    },
-  });
-  expect(res.status()).toBe(201);
-  return hiker;
-}
-
-async function logIn(page: Page, email: string, password: string) {
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Log in" }).click();
 }
 
 // Created through the API of the logged-in employee: returns the status, for
@@ -144,16 +104,6 @@ async function pickHiker(page: Page, hiker: Hiker, search = hiker.surname) {
   await hikerResult(page, hiker).click();
 }
 
-// The instant of a day and time of the hut, also when the tests run in UTC
-function hutInstant(date: string, time: string): Date {
-  const asUtc = new Date(`${date}T${time}:00Z`);
-  const inHut = new Date(
-    asUtc.toLocaleString("en-US", { timeZone: HUT_TIME_ZONE }),
-  );
-  const inUtc = new Date(asUtc.toLocaleString("en-US", { timeZone: "UTC" }));
-  return new Date(asUtc.getTime() - (inHut.getTime() - inUtc.getTime()));
-}
-
 // Opens the page as if it were that day and time: only the browser clock
 // changes, the server keeps the real time
 async function openAt(page: Page, day: string, time: string) {
@@ -170,7 +120,9 @@ test.describe("who can open the page", () => {
     await page.goto("/employee/reservations");
     await expect(page).toHaveURL(/\/login/);
 
-    await logIn(page, EMPLOYEE.email, EMPLOYEE.password);
+    await logIn(page, EMPLOYEE.email, EMPLOYEE.password, {
+      navigate: false,
+    });
 
     await expect(page).toHaveURL(/\/employee\/reservations/);
     await expect(
@@ -184,7 +136,7 @@ test.describe("who can open the page", () => {
   }) => {
     const hiker = await registerHiker(request);
     await page.goto("/login");
-    await logIn(page, hiker.email, PASSWORD);
+    await logIn(page, hiker.email, hiker.password, { navigate: false });
     await expect(page).toHaveURL(/\/booking/);
     await expect(
       page.getByRole("button", { name: "Manage" }),
@@ -202,7 +154,9 @@ test.describe("who can open the page", () => {
 test.describe("as an employee", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/login");
-    await logIn(page, EMPLOYEE.email, EMPLOYEE.password);
+    await logIn(page, EMPLOYEE.email, EMPLOYEE.password, {
+      navigate: false,
+    });
     // MH-173: staff land on the dashboard; MH-249: the page is in the Manage menu
     await expect(page).toHaveURL(/\/employee$/);
     await clickNavMenuItem(page, "Manage", "Manage reservations");
@@ -217,7 +171,7 @@ test.describe("as an employee", () => {
     request,
   }) => {
     const hiker = await registerHiker(request);
-    const day = freeDay();
+    const day = farFutureDay();
     const time = await createSlot(page, day, "12:00", "13:00");
     await chooseDay(page, day);
 
@@ -247,10 +201,7 @@ test.describe("as an employee", () => {
     await expect(slotTile(page, time)).toContainText("2 seats free");
 
     // And the booking belongs to the hiker, not to the employee
-    const login = await request.post("/api/v1/auth/login", {
-      data: { email: hiker.email, password: PASSWORD },
-    });
-    expect(login.status()).toBe(200);
+    await apiLogIn(request, hiker);
     const bookings = await (await request.get("/api/v1/bookings/mine")).json();
     expect(bookings).toMatchObject([
       { date: day, from: "12:00", partySize: 2, status: "PLACED" },
@@ -275,7 +226,7 @@ test.describe("as an employee", () => {
   ] as const) {
     test(`finds a hiker by ${label}`, async ({ page, request }) => {
       const hiker = await registerHiker(request);
-      const day = freeDay();
+      const day = farFutureDay();
       const time = await createSlot(page, day, "12:00", "13:00");
       await chooseDay(page, day);
       await slotTile(page, time).click();
@@ -288,7 +239,7 @@ test.describe("as an employee", () => {
   }
 
   test("finds nobody, and does not offer staff as hikers", async ({ page }) => {
-    const day = freeDay();
+    const day = farFutureDay();
     const time = await createSlot(page, day, "12:00", "13:00");
     await chooseDay(page, day);
     await slotTile(page, time).click();
@@ -304,7 +255,7 @@ test.describe("as an employee", () => {
   test("cannot choose a slot without enough seats, and can choose another", async ({
     page,
   }) => {
-    const day = freeDay();
+    const day = farFutureDay();
     const small = await createSlot(page, day, "12:00", "13:00", "T1"); // 2 seats
     const big = await createSlot(page, day, "19:00", "21:00", "T6"); // 8 seats
     await chooseDay(page, day);
@@ -324,7 +275,7 @@ test.describe("as an employee", () => {
   });
 
   test("says when a day has no slots", async ({ page }) => {
-    await chooseDay(page, freeDay());
+    await chooseDay(page, farFutureDay());
 
     await expect(page.getByText("No slots on this day")).toBeVisible();
   });
@@ -361,10 +312,7 @@ test.describe("as an employee", () => {
     expect(time, "no free time found today").not.toBe("");
 
     const hiker = await registerHiker(request);
-    const login = await request.post("/api/v1/auth/login", {
-      data: { email: hiker.email, password: PASSWORD },
-    });
-    expect(login.status()).toBe(200);
+    await apiLogIn(request, hiker);
     const refused = await request.post("/api/v1/bookings", {
       data: { slotId, partySize: 2 },
     });
@@ -385,7 +333,7 @@ test.describe("as an employee", () => {
   // The API does not create slots that have already started (MH-182), so the
   // slot is on a future day and only the clock of the browser is moved to it
   test("cannot choose a slot that has already started", async ({ page }) => {
-    const day = freeDay();
+    const day = farFutureDay();
     const time = await createSlot(page, day, "12:00", "13:00");
 
     // One minute before the start it can still be chosen
@@ -399,7 +347,7 @@ test.describe("as an employee", () => {
   });
 
   test("cannot choose a slot that has ended", async ({ page }) => {
-    const day = freeDay();
+    const day = farFutureDay();
     const time = await createSlot(page, day, "12:00", "13:00");
 
     await openAt(page, day, "14:00");
@@ -413,7 +361,7 @@ test.describe("as an employee", () => {
     request,
   }) => {
     const hiker = await registerHiker(request);
-    const day = freeDay();
+    const day = farFutureDay();
     const time = await createSlot(page, day, "12:00", "13:00", "T6");
     await chooseDay(page, day);
     await slotTile(page, time).click();
@@ -435,7 +383,7 @@ test.describe("as an employee", () => {
     request,
   }) => {
     const hiker = await registerHiker(request);
-    const day = freeDay();
+    const day = farFutureDay();
     const time = await createSlot(page, day, "12:00", "13:00");
     await chooseDay(page, day);
     await slotTile(page, time).click();
@@ -475,7 +423,7 @@ test.describe("as an employee", () => {
         email: `e2e.new.${id}@example.com`,
         phone: `+39${String(Math.floor(Math.random() * 1e10)).padStart(10, "0")}`,
       };
-      const day = freeDay();
+      const day = farFutureDay();
       const time = await createSlot(page, day, "12:00", "13:00");
       await chooseDay(page, day);
       await slotTile(page, time).click();
@@ -503,7 +451,7 @@ test.describe("as an employee", () => {
       });
       const hikerPage = await hikerContext.newPage();
       await hikerPage.goto("/login");
-      await logIn(hikerPage, hiker.email, password!);
+      await logIn(hikerPage, hiker.email, password!, { navigate: false });
       await expect(
         hikerPage.getByText(
           "Please check your email to activate your account.",
@@ -520,7 +468,7 @@ test.describe("as an employee", () => {
       page,
     }) => {
       const name = `Luigi${uniqueId()}`;
-      const day = freeDay();
+      const day = farFutureDay();
       const lunch = await createSlot(page, day, "12:00", "13:00");
       const dinner = await createSlot(page, day, "19:00", "21:00");
       await chooseDay(page, day);
@@ -554,7 +502,7 @@ test.describe("as an employee", () => {
       request,
     }) => {
       const existing = await registerHiker(request);
-      const day = freeDay();
+      const day = farFutureDay();
       const time = await createSlot(page, day, "12:00", "13:00");
       await chooseDay(page, day);
       await slotTile(page, time).click();
@@ -576,7 +524,7 @@ test.describe("as an employee", () => {
     test("cannot reserve until the required details are there", async ({
       page,
     }) => {
-      const day = freeDay();
+      const day = farFutureDay();
       const time = await createSlot(page, day, "12:00", "13:00");
       await chooseDay(page, day);
       await slotTile(page, time).click();

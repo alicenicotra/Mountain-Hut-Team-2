@@ -1,69 +1,17 @@
-import { randomUUID } from "node:crypto";
-import {
-  test,
-  expect,
-  type APIRequestContext,
-  type Page,
-} from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
-const EMPLOYEE = {
-  email: "test.employee@example.com",
-  password: "Password123!",
-};
-const PASSWORD = "Password123!";
-const HUT_TIME_ZONE = "Europe/Rome";
+import {
+  apiLogIn,
+  createSlotViaApi,
+  EMPLOYEE,
+  farFutureDay,
+  getSeedTables,
+  HUT_TIME_ZONE,
+  logInAsEmployee,
+  registerHiker,
+} from "../utils.ts";
 
 test.use({ timezoneId: HUT_TIME_ZONE });
-
-function hutDate(): string {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone: HUT_TIME_ZONE,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    })
-      .formatToParts(new Date())
-      .map((part) => [part.type, part.value]),
-  );
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
-
-function freeDay(): string {
-  const d = new Date(`${hutDate()}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 400 + Math.floor(Math.random() * 25000));
-  return d.toISOString().slice(0, 10);
-}
-
-async function registerHiker(request: APIRequestContext) {
-  const id = randomUUID().replaceAll("-", "").slice(0, 10);
-  const hiker = {
-    name: `Edit${id}`,
-    surname: `Hiker${id}`,
-    email: `e2e.edit.${id}@example.com`,
-    phone: `+39${String(Math.floor(Math.random() * 1e10)).padStart(10, "0")}`,
-  };
-  const res = await request.post("/api/v1/auth/register", {
-    data: {
-      email: hiker.email,
-      password: PASSWORD,
-      name: hiker.name,
-      surname: hiker.surname,
-      phoneNumber: hiker.phone,
-    },
-  });
-  expect(res.status()).toBe(201);
-  const created = (await res.json()) as { id: number };
-  return { ...hiker, id: created.id };
-}
-
-async function loginAsEmployee(page: Page) {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(EMPLOYEE.email);
-  await page.getByLabel("Password").fill(EMPLOYEE.password);
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page).toHaveURL(/\/employee/);
-}
 
 async function seedSlotAndBooking(
   page: Page,
@@ -71,27 +19,17 @@ async function seedSlotAndBooking(
   hikerId: number,
   partySize = 2,
 ) {
-  const tablesRes = await page.request.get("/api/v1/tables");
-  expect(tablesRes.status()).toBe(200);
-  const tables = (await tablesRes.json()) as { id: number; code: string }[];
-  const t2 = tables.find((t) => t.code === "T2");
-  const t4 = tables.find((t) => t.code === "T4");
-  expect(t2).toBeDefined();
-  expect(t4).toBeDefined();
-
-  const slotRes = await page.request.post("/api/v1/slots", {
-    data: {
-      date: day,
-      from: "19:00",
-      to: "21:00",
-      tableIds: [t2!.id, t4!.id],
-    },
-  });
-  expect(slotRes.status()).toBe(201);
-  const slot = (await slotRes.json()) as { id: number };
+  const [t2, t4] = await getSeedTables(page.request, ["T2", "T4"]);
+  const slotId = await createSlotViaApi(
+    page.request,
+    day,
+    "19:00",
+    "21:00",
+    [t2.id, t4.id],
+  );
 
   const bookingRes = await page.request.post("/api/v1/staff/bookings", {
-    data: { hikerId, slotId: slot.id, partySize },
+    data: { hikerId, slotId, partySize },
   });
   expect(bookingRes.status()).toBe(201);
   const booking = (await bookingRes.json()) as {
@@ -105,9 +43,9 @@ test.describe("MH-13 / MH-257: Staff edit reservation", () => {
     page,
     request,
   }) => {
-    const day = freeDay();
+    const day = farFutureDay();
     const hiker = await registerHiker(request);
-    await loginAsEmployee(page);
+    await logInAsEmployee(page);
     const bookingId = await seedSlotAndBooking(page, day, hiker.id, 2);
 
     await page.goto(`/employee/reservations?date=${day}`);
@@ -148,9 +86,9 @@ test.describe("MH-13 / MH-257: Staff edit reservation", () => {
     page,
     request,
   }) => {
-    const day = freeDay();
+    const day = farFutureDay();
     const hiker = await registerHiker(request);
-    await loginAsEmployee(page);
+    await logInAsEmployee(page);
     const bookingId = await seedSlotAndBooking(page, day, hiker.id, 2);
 
     await page.goto(`/employee/reservations?date=${day}`);
@@ -183,23 +121,17 @@ test.describe("MH-13 / MH-257: Staff edit reservation", () => {
     page,
     request,
   }) => {
-    const day = freeDay();
+    const day = farFutureDay();
     const hiker = await registerHiker(request);
-    await loginAsEmployee(page);
+    await logInAsEmployee(page);
     const bookingId = await seedSlotAndBooking(page, day, hiker.id, 2);
 
     // Log in as the hiker to cancel their own booking, then restore employee session
-    const loginRes = await request.post("/api/v1/auth/login", {
-      data: { email: hiker.email, password: PASSWORD },
-    });
-    expect(loginRes.status()).toBe(200);
+    await apiLogIn(request, hiker);
     const cancelRes = await request.delete(`/api/v1/bookings/${bookingId}`);
     expect(cancelRes.status()).toBe(200);
 
-    const empLoginRes = await request.post("/api/v1/auth/login", {
-      data: EMPLOYEE,
-    });
-    expect(empLoginRes.status()).toBe(200);
+    await apiLogIn(request, EMPLOYEE);
 
     await page.goto(`/employee/reservations?date=${day}`);
     const row = page.getByRole("listitem", {

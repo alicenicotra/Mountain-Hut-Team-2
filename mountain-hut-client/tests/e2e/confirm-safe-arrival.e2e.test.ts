@@ -1,37 +1,12 @@
-import { randomUUID } from 'node:crypto'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { uniquePhone } from './test-data.ts'
-
-// From the backend seed, see the server README
-const EMPLOYEE = { email: 'test.employee@example.com', password: 'Password123!' }
-const PASSWORD = 'Password123!'
-
-const unique = (name: string) => `${name} ${randomUUID().slice(0, 8)}`
-
-function dayFromToday(offset: number): string {
-  const d = new Date()
-  d.setDate(d.getDate() + offset)
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mm}-${dd}`
-}
-
-async function newHiker(request: APIRequestContext) {
-  const email = `e2e.hiker.${randomUUID()}@example.com`
-  const res = await request.post('/api/v1/auth/register', {
-    data: { email, password: PASSWORD, name: 'E2E', surname: 'Hiker', phoneNumber: uniquePhone() },
-  })
-  expect(res.status()).toBe(201)
-  return email
-}
-
-async function logIn(page: Page, email: string, password: string) {
-  await page.goto('/login')
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
-  await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page).not.toHaveURL(/\/login/)
-}
+import {
+  apiLogIn,
+  dayFromToday,
+  EMPLOYEE,
+  registerAndLoginHiker,
+  registerHiker,
+  unique,
+} from '../utils.ts'
 
 async function registerHikeViaApi(
   request: APIRequestContext,
@@ -62,8 +37,7 @@ async function myHikes(page: Page) {
 
 test.describe('confirm safe arrival (MH-22)', () => {
   test('hiker confirms safe arrival and completed hike is removed from active hikes', async ({ page }) => {
-    const email = await newHiker(page.request)
-    await logIn(page, email, PASSWORD)
+    await registerAndLoginHiker(page)
 
     const destination = unique('Rifugio Elena')
     const now = Date.now()
@@ -120,8 +94,7 @@ test.describe('confirm safe arrival (MH-22)', () => {
   })
 
   test('overdue hike remains active until safe arrival is confirmed', async ({ page }) => {
-    const email = await newHiker(page.request)
-    await logIn(page, email, PASSWORD)
+    await registerAndLoginHiker(page)
 
     const destination = unique('Overdue Peak')
     const now = Date.now()
@@ -153,14 +126,10 @@ test.describe('confirm safe arrival (MH-22)', () => {
   })
 
   test('completing one hiker active hike leaves another hiker active hike untouched', async ({ page, request }) => {
-    const firstEmail = await newHiker(page.request)
-    await logIn(page, firstEmail, PASSWORD)
+    await registerAndLoginHiker(page)
 
-    const secondEmail = await newHiker(request)
-    const secondLogin = await request.post('/api/v1/auth/login', {
-      data: { email: secondEmail, password: PASSWORD },
-    })
-    expect(secondLogin.status()).toBe(200)
+    const secondHiker = await registerHiker(request)
+    await apiLogIn(request, secondHiker)
 
     const firstDest = unique('First Hut')
     const secondDest = unique('Second Hut')
@@ -211,8 +180,7 @@ test.describe('confirm safe arrival (MH-22)', () => {
   })
 
   test('upcoming hikes do not display the Hike completed button', async ({ page }) => {
-    const email = await newHiker(page.request)
-    await logIn(page, email, PASSWORD)
+    await registerAndLoginHiker(page)
 
     const tomorrow = dayFromToday(1)
     const destination = unique('Future Pass')
@@ -232,8 +200,7 @@ test.describe('confirm safe arrival (MH-22)', () => {
   })
 
   test('hiker cancels an upcoming hike and sees its cancelled status', async ({ page }) => {
-    const email = await newHiker(page.request)
-    await logIn(page, email, PASSWORD)
+    await registerAndLoginHiker(page)
 
     const tomorrow = dayFromToday(1)
     const destination = unique('Cancelled Ridge')
@@ -266,8 +233,7 @@ test.describe('confirm safe arrival (MH-22)', () => {
   })
 
   test('shows an inline error when the hike was already completed elsewhere', async ({ page }) => {
-    const email = await newHiker(page.request)
-    await logIn(page, email, PASSWORD)
+    await registerAndLoginHiker(page)
 
     const destination = unique('Double Click Ridge')
     const now = Date.now()
@@ -294,8 +260,7 @@ test.describe('confirm safe arrival (MH-22)', () => {
   })
 
   test('enforces ownership and role authorization on hike completion', async ({ page, request }) => {
-    const ownerEmail = await newHiker(request)
-    await logIn(page, ownerEmail, PASSWORD)
+    await registerAndLoginHiker(page)
     const now = Date.now()
     const created = await registerHikeViaApi(page.request, {
       destination: unique('Private Trail'),
@@ -305,19 +270,13 @@ test.describe('confirm safe arrival (MH-22)', () => {
     })
 
     // Another hiker cannot complete someone else's hike (404)
-    const otherEmail = await newHiker(request)
-    const otherLogin = await request.post('/api/v1/auth/login', {
-      data: { email: otherEmail, password: PASSWORD },
-    })
-    expect(otherLogin.status()).toBe(200)
+    const otherHiker = await registerHiker(request)
+    await apiLogIn(request, otherHiker)
     const otherRes = await request.patch(`/api/v1/hikes/${created.id}/complete`)
     expect(otherRes.status()).toBe(404)
 
     // Staff cannot call hiker-only hike completion (403)
-    const staffLogin = await request.post('/api/v1/auth/login', {
-      data: { email: EMPLOYEE.email, password: EMPLOYEE.password },
-    })
-    expect(staffLogin.status()).toBe(200)
+    await apiLogIn(request, EMPLOYEE)
     const staffRes = await request.patch(`/api/v1/hikes/${created.id}/complete`)
     expect(staffRes.status()).toBe(403)
   })
