@@ -54,8 +54,10 @@ $$
 
 - Total hours estimated:
 - Total hours spent:
-- Nr of automated unit test cases:
-- Coverage (if available):
+- Number of automated unit test cases: 1331 (456 backend, 875 frontend)
+- Coverage:
+  - Backend (unit and integration tests): 95.91% statements, 92.93% branches, 92.84% functions, 96.35% lines.
+  - Frontend (unit tests): 96.72% statements, 92.47% branches, 96.38% functions, 97.65% lines.
 
 ### 2.2 Integration Testing
 

@@ -13,7 +13,9 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],
-      exclude: ['tests/test-database.ts'],
+      // Also count the files that no test loads, otherwise they are missing from the report
+      include: ['src/**/*.ts'],
+      exclude: ['src/db/seed.ts'], // script with the demo data, not part of the app
     },
   },
 })
