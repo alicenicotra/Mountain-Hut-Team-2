@@ -9,6 +9,8 @@ import {
 //
 // SHARED VARIABLES
 //
+export const API = '/api/v1'
+
 export const HUT_TIME_ZONE = "Europe/Rome";
 export const WARDEN = { email: "warden@example.com", password: "warden" };
 
@@ -20,6 +22,7 @@ export const EMPLOYEE = {
 
 export const SECOND = 1000;
 export const HOUR = 60 * 60 * SECOND;
+export const DAY = 24 * HOUR
 
 //
 // TYPES
@@ -155,7 +158,7 @@ export async function registerHiker(
     password: overrides.password ?? PASSWORD,
     phone: overrides.phone ?? uniquePhone(),
   };
-  const res = await request.post("/api/v1/auth/register", {
+  const res = await request.post(`${API}/auth/register`, {
     data: {
       email: hiker.email,
       password: hiker.password,
@@ -170,7 +173,7 @@ export async function registerHiker(
 }
 
 export async function apiLogIn(request: APIRequestContext, user: Credentials) {
-  const res = await request.post("/api/v1/auth/login", { data: user });
+  const res = await request.post(`${API}/auth/login`, { data: user });
   expect(res.status()).toBe(200);
   return res;
 }
@@ -236,7 +239,7 @@ export async function getSeedTables(
   request: APIRequestContext,
   codes: string[],
 ): Promise<Table[]> {
-  const res = await request.get("/api/v1/tables");
+  const res = await request.get(`${API}/tables`);
   expect(res.status()).toBe(200);
   const all = (await res.json()) as Table[];
   return codes.map((code) => {
@@ -253,7 +256,7 @@ export async function createSlotViaApi(
   to: string,
   tableIds: number[],
 ): Promise<number> {
-  const res = await request.post("/api/v1/slots", {
+  const res = await request.post(`${API}/slots`, {
     data: { date: day, from, to, tableIds },
   });
   expect(res.status()).toBe(201);
@@ -282,7 +285,7 @@ export async function bookViaApi(
   slotId: number,
   partySize: number,
 ): Promise<Booking> {
-  const res = await request.post("/api/v1/bookings", {
+  const res = await request.post(`${API}/bookings`, {
     data: { slotId, partySize },
   });
   expect(res.status()).toBe(201);

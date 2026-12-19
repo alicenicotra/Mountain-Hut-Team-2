@@ -1,13 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { test as base, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { uniquePhone } from './test-data.ts'
+import { API, DAY, uniquePhone, WARDEN } from '../utils.ts'
 
 // MH-272: E2E tests of story MH-16 (join a waiting list)
 // Every test has its own hikers and its own slot, on a day that no other test uses.
-
-const API = '/api/v1'
-const WARDEN = { email: 'warden@example.com', password: 'warden' } // from the backend seed
-const DAY = 24 * 60 * 60 * 1000
 
 type Entry = {
   id: number
