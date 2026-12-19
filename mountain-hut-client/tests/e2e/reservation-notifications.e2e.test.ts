@@ -49,6 +49,19 @@ function hutDate(): string {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
+// "YYYY-MM-DD" in local time
+function toDateString(d: Date): string {
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+function tomorrowDate(): string {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return toDateString(tomorrow);
+}
+
 // A far away day, different for each test, so runs do not clash with each
 // other or with the seed
 function freeDay(): string {
@@ -132,6 +145,40 @@ async function logInAsHiker(page: Page, hiker: Hiker) {
   const response = await fetched;
   expect(response.status()).toBe(200);
   return response;
+}
+
+async function logOut(page: Page) {
+  await page.getByRole("button", { name: "User menu" }).click();
+  await page.getByRole("menuitem", { name: "Logout" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Log out?" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Log out" }).click();
+  await expect(page).toHaveURL(/\/$/);
+}
+
+// Books tomorrow's seeded 19:00 dinner through the booking page (MH-18)
+async function bookTomorrowDinner(page: Page, partySize: number) {
+  const day = tomorrowDate();
+  await expect(
+    page.getByRole("heading", { name: "Book a table" }),
+  ).toBeVisible();
+  if (Number(day.slice(-2)) === 1) {
+    await page.getByRole("button", { name: /next month/i }).click();
+  }
+  await page.locator(`[data-day="${day}"] button`).click();
+  await page
+    .getByRole("spinbutton", { name: "Party size" })
+    .fill(String(partySize));
+  await page.getByRole("button", { name: /19:00/ }).click();
+  await page.getByRole("button", { name: "Book", exact: true }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "Booking confirmed" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(`${partySize} ${partySize === 1 ? "person" : "people"}`),
+  ).toBeVisible();
+  return day;
 }
 
 async function logInAsStaff(page: Page) {
@@ -245,31 +292,36 @@ test.describe("MH-14 / MH-245: reservation change notifications", () => {
     page,
     browser,
     baseURL,
+    playwright,
   }) => {
+    const hiker = await registerHiker(page.request);
     const staff = await newPage(browser, baseURL);
+    let bookingId: number | undefined;
     try {
-      await logInAsStaff(staff.page);
-      const hiker = await registerHiker(staff.page.request);
-      const day = freeDay();
-      const slotId = await createSlot(
-        staff.page.request,
-        day,
-        "12:00",
-        "13:00",
-      );
-      const bookingId = await createStaffBooking(
-        staff.page.request,
-        hiker.id,
-        slotId,
-        2,
-      );
+      // Hiker registers, logs in and books tomorrow's dinner for 2 people
+      await logInAsHiker(page, hiker);
+      const day = await bookTomorrowDinner(page, 2);
 
+      const mineRes = await page.request.get("/api/v1/bookings/mine");
+      expect(mineRes.status()).toBe(200);
+      const mine = (await mineRes.json()) as {
+        id: number;
+        status: string;
+      }[];
+      const booking = mine.find((b) => b.status === "PLACED");
+      expect(booking).toBeDefined();
+      bookingId = booking!.id;
+
+      await logOut(page);
+
+      // Employee logs in and changes the party size from 2 to 4
+      await logInAsStaff(staff.page);
       await editViaStaffUi(staff.page, day, bookingId, "4");
       // Staff are not the recipient: no toast or badge on the employee page
       await expect(toast(staff.page)).toHaveCount(0);
       await expect(anyUnreadBadge(staff.page)).toHaveCount(0);
 
-      // Logging in as the hiker lands on /booking, a non-bookings page
+      // Hiker logs back in, landing on /booking (a non-bookings page)
       await logInAsHiker(page, hiker);
       const dialog = page.getByRole("dialog", {
         name: "Your reservation was changed",
@@ -286,15 +338,19 @@ test.describe("MH-14 / MH-245: reservation change notifications", () => {
       ).toBeVisible();
       expect((await readResponse).status()).toBe(200);
 
-      const card = bookingCard(page, "12:00–13:00 · 4 people");
+      const card = bookingCard(page, "19:00–21:00 · 4 people");
       await expect(card).toBeVisible();
       await expect(card.getByText("Changed", { exact: true })).toBeVisible();
       await expect(card).toContainText("The hut staff changed this booking:");
+      const changes = card.locator("ul");
       await expect(
-        card.getByText("Party size:", { exact: true }),
+        changes.getByText("Party size:", { exact: true }),
       ).toBeVisible();
-      await expect(card.locator("del")).toHaveText("2");
-      await expect(card.locator("ins")).toHaveText("4");
+      const partyChange = changes
+        .locator("li")
+        .filter({ hasText: "Party size:" });
+      await expect(partyChange.locator("del")).toHaveText("2");
+      await expect(partyChange.locator("ins")).toHaveText("4");
       await expect(anyUnreadBadge(page)).toHaveCount(0);
 
       // Marked read on the backend: survives a reload and no popup comes back
@@ -308,7 +364,7 @@ test.describe("MH-14 / MH-245: reservation change notifications", () => {
         page.getByRole("heading", { name: "My bookings" }),
       ).toBeVisible();
       await expect(anyUnreadBadge(page)).toHaveCount(0);
-      await expect(bookingCard(page, "12:00–13:00 · 4 people")).toBeVisible();
+      await expect(bookingCard(page, "19:00–21:00 · 4 people")).toBeVisible();
 
       const homeFetched = waitForNotificationList(page);
       await page.goto("/");
@@ -318,6 +374,19 @@ test.describe("MH-14 / MH-245: reservation change notifications", () => {
       await expect(anyUnreadBadge(page)).toHaveCount(0);
     } finally {
       await staff.context.close();
+      // Give the seeded dinner seats back to the following tests
+      if (bookingId !== undefined) {
+        const hikerApi = await playwright.request.newContext({ baseURL });
+        try {
+          await apiLogin(hikerApi, hiker);
+          const cancelled = await hikerApi.delete(
+            `/api/v1/bookings/${bookingId}`,
+          );
+          expect(cancelled.status()).toBe(200);
+        } finally {
+          await hikerApi.dispose();
+        }
+      }
     }
   });
 
