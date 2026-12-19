@@ -6,7 +6,6 @@ import {
   getReservationAllergenNames,
 } from "../repositories/booking-repository.ts";
 import { and, eq } from "drizzle-orm";
-import { db } from "../../db/database.ts";
 import {
   reservationsTable,
   timeSlotTable,
@@ -14,7 +13,11 @@ import {
 import { BookingError } from "./booking.ts";
 import { hutSlotStartMs } from "../rules/booking-rules.ts";
 import type { BookingListItem } from "../schemas/list-booking-schemas.ts";
-import { reconcileWaitingListSlot } from "../../waiting-list/offer-engine.ts";
+import { withOfferTransaction } from "../../waiting-list/offer-engine.ts";
+import {
+  createReservationChangeNotification,
+  type ReservationChangeEmailDelivery,
+} from "../../notifications/reservation-change-notification.ts";
 
 export interface CancelBookingInput {
   bookingId: number;
@@ -31,10 +34,12 @@ export interface CancelBookingByWardenInput {
   bookingId: number;
   /** Trusted WARDEN ID supplied by the authenticated HTTP session. */
   wardenId: number;
+  reason?: string;
 }
 
 export interface CancelBookingByWardenResult {
   booking: BookingListItem;
+  notificationEmail: ReservationChangeEmailDelivery | null;
 }
 
 /**
@@ -57,7 +62,7 @@ export async function cancelBooking(
 export async function cancelBookingWithDetails(input: CancelBookingInput) {
   const { bookingId, userId } = input;
 
-  return db.transaction(async (tx) => {
+  return withOfferTransaction(async (tx, reconcile) => {
     const selected = await requireOwnedPlacedBooking(
       tx, userId, bookingId, "cancel",
     );
@@ -97,7 +102,7 @@ export async function cancelBookingWithDetails(input: CancelBookingInput) {
         bookingCondition,
       );
 
-    await reconcileWaitingListSlot(tx, selected.slotId);
+    await reconcile(selected.slotId);
 
     return {
       cancellation: {
@@ -109,7 +114,7 @@ export async function cancelBookingWithDetails(input: CancelBookingInput) {
       description: selected.description,
       allergens,
     };
-  }, { behavior: "immediate" });
+  });
 }
 
 /**
@@ -119,9 +124,9 @@ export async function cancelBookingWithDetails(input: CancelBookingInput) {
 export async function cancelBookingByWardenWithDetails(
   input: CancelBookingByWardenInput,
 ): Promise<CancelBookingByWardenResult> {
-  const { bookingId, wardenId } = input;
+  const { bookingId, wardenId, reason } = input;
 
-  return db.transaction(async (tx) => {
+  return withOfferTransaction(async (tx, reconcile) => {
     const warden = await findBookingUser(tx, wardenId);
     if (!warden) throw new BookingError(404, "User not found");
     if (warden.type !== "WARDEN") {
@@ -176,7 +181,16 @@ export async function cancelBookingByWardenWithDetails(
       .set({ status: "CANCELED" })
       .where(bookingCondition);
 
-    await reconcileWaitingListSlot(tx, selected.slotId);
+    await reconcile(selected.slotId);
+
+    const notification = await createReservationChangeNotification(tx, {
+      reservationId: bookingId,
+      type: "CANCELLED",
+      reason,
+    });
+    if (!notification) {
+      throw new Error("Reservation cancellation notification could not be created");
+    }
 
     return {
       booking: {
@@ -200,6 +214,7 @@ export async function cancelBookingByWardenWithDetails(
         },
         tables: [],
       },
+      notificationEmail: notification.email,
     };
   });
 }

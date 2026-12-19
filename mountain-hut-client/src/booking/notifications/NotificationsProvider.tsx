@@ -72,10 +72,11 @@ export function NotificationsProvider({ children }: Readonly<{ children: ReactNo
       try {
         await markReservationNotificationRead(id);
       } catch {
-        await refresh(); // get the real state back
+        // no refresh here: the notification would be unread again at once and
+        // My bookings would retry in an endless loop. The next poll brings the real state back.
       }
     },
-    [refresh],
+    [],
   );
 
   const value = useMemo<NotificationsContextValue>(() => {

@@ -120,7 +120,7 @@ describe('NotificationsProvider (MH-245)', () => {
     expect(markReservationNotificationRead).toHaveBeenCalledWith(1)
   })
 
-  it('reloads the real state when marking as read fails', async () => {
+  it('gets the real state back with the next poll when marking as read fails', async () => {
     vi.mocked(markReservationNotificationRead).mockRejectedValue(new Error('offline'))
     render(ui(fakeUser('HIKER')))
     await flush()
@@ -128,6 +128,11 @@ describe('NotificationsProvider (MH-245)', () => {
       screen.getByRole('button', { name: 'read' }).click()
     })
     await flush()
+    // no immediate reload: it would make My bookings retry in a loop
+    expect(listReservationNotifications).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('count')).toHaveTextContent('1')
+
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
     expect(listReservationNotifications).toHaveBeenCalledTimes(2)
     expect(screen.getByTestId('count')).toHaveTextContent('2')
   })

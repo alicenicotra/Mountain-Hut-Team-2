@@ -9,7 +9,6 @@ import {
 } from "../repositories/booking-repository.ts";
 import { AllergenRepository } from "#src/menus/allergens/allergen-repository";
 import { and, eq, inArray } from "drizzle-orm";
-import { db } from "../../db/database.ts";
 import {
   reservationAllergensTable,
   reservationsTable,
@@ -21,7 +20,7 @@ import {
   findWaitingListRequest,
   loadActiveOfferHolds,
 } from "../../waiting-list/waiting-list-capacity.ts";
-import { reconcileWaitingListSlot } from "../../waiting-list/offer-engine.ts";
+import { withOfferTransaction } from "../../waiting-list/offer-engine.ts";
 import { calculateFreeTables } from "../rules/free-tables.ts";
 import { BookingError } from "./booking.ts";
 import { hutSlotStartMs } from "../rules/booking-rules.ts";
@@ -57,8 +56,8 @@ export async function changeBooking(input: ChangeBookingInput) {
 export async function changeBookingWithDetails(input: ChangeBookingInput) {
   const { bookingId, userId } = input;
 
-  return db.transaction(
-    async (tx) => {
+  return withOfferTransaction(
+    async (tx, reconcile) => {
       const { isStaff, selected } = await requirePlacedBookingForActor(
         tx,
         userId,
@@ -154,7 +153,7 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
         }
       }
 
-      await reconcileWaitingListSlot(tx, slotId, now);
+      await reconcile(slotId, now);
 
       const waitingRequest = await findWaitingListRequest(
         tx, ownerId, slotId,
@@ -280,7 +279,7 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
       }
 
       // Moving a booking or reducing its party can release seats.
-      await reconcileWaitingListSlot(tx, selected.slotId, new Date());
+      await reconcile(selected.slotId, new Date());
 
       const allergensChanged =
         allergens.length !== originalAllergens.length ||
@@ -348,6 +347,5 @@ export async function changeBookingWithDetails(input: ChangeBookingInput) {
         booking,
       };
     },
-    { behavior: "immediate" },
   );
 }

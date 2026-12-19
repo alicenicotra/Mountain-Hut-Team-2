@@ -2,10 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { db } from "#src/db/database";
 import { cancelBookingByWardenWithDetails } from "#src/booking/services/cancel-booking";
-import { reconcileWaitingListSlot } from "#src/waiting-list/offer-engine";
+import { reconcileWaitingListSlot } from "#src/waiting-list/offer-reconciliation";
+import { createReservationChangeNotification } from "#src/notifications/reservation-change-notification";
 
-vi.mock("#src/waiting-list/offer-engine", () => ({
+vi.mock("#src/waiting-list/offer-reconciliation", () => ({
   reconcileWaitingListSlot: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock("#src/notifications/reservation-change-notification", () => ({
+  createReservationChangeNotification: vi.fn().mockResolvedValue({
+    notification: {},
+    email: null,
+  }),
 }));
 
 vi.mock("#src/db/database", () => ({
@@ -127,10 +135,15 @@ describe("cancelBookingByWardenWithDetails", () => {
         },
         tables: [],
       },
+      notificationEmail: null,
     });
     expect(updateSet).toHaveBeenCalledWith({ status: "CANCELED" });
     expect(updateWhere).toHaveBeenCalledOnce();
     expect(reconcileWaitingListSlot).toHaveBeenCalledWith(expect.anything(), 5);
+    expect(createReservationChangeNotification).toHaveBeenCalledWith(
+      expect.anything(),
+      { reservationId: 20, type: "CANCELLED", reason: undefined },
+    );
   });
 
   it("normalizes omitted optional hiker and description fields to null", async () => {

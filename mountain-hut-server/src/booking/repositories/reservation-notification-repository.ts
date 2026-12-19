@@ -33,9 +33,10 @@ export class ReservationNotificationRepository {
         slotDate: timeSlotTable.date,
         slotFrom: timeSlotTable.from,
         slotTo: timeSlotTable.to,
-        tableCode: tablesTable.code,
-        partySize: reservationsTable.partySize,
         reservationStatus: reservationsTable.status,
+        bookingUserId: reservationsTable.userId,
+        bookingSlotId: reservationsTable.slotId,
+        bookingCreatedAt: reservationsTable.createdAt,
       })
       .from(reservationNotificationsTable)
       .innerJoin(
@@ -43,30 +44,51 @@ export class ReservationNotificationRepository {
         eq(reservationNotificationsTable.reservationId, reservationsTable.id),
       )
       .innerJoin(timeSlotTable, eq(reservationsTable.slotId, timeSlotTable.id))
-      .innerJoin(tablesTable, eq(reservationsTable.tableId, tablesTable.id))
       .where(and(...conditions))
       .orderBy(
         desc(reservationNotificationsTable.createdAt),
         desc(reservationNotificationsTable.id),
       );
 
-    return rows.map((row) => ({
-      id: row.id,
-      reservationId: row.reservationId,
-      type: row.type,
-      changes: row.changes,
-      reason: row.reason,
-      read: row.read,
-      createdAt: row.createdAt,
-      reservation: {
-        id: row.reservationId,
-        date: row.slotDate,
-        from: row.slotFrom,
-        to: row.slotTo,
-        tableCode: row.tableCode,
-        partySize: row.partySize,
-        status: row.reservationStatus,
-      },
+    return Promise.all(rows.map(async (row) => {
+      const bookingRows = await db
+        .select({
+          partySize: reservationsTable.partySize,
+          tableCode: tablesTable.code,
+        })
+        .from(reservationsTable)
+        .innerJoin(tablesTable, eq(reservationsTable.tableId, tablesTable.id))
+        .where(
+          and(
+            eq(reservationsTable.userId, row.bookingUserId),
+            eq(reservationsTable.slotId, row.bookingSlotId),
+            eq(reservationsTable.createdAt, row.bookingCreatedAt),
+            eq(reservationsTable.status, row.reservationStatus),
+          ),
+        );
+
+      return {
+        id: row.id,
+        reservationId: row.reservationId,
+        type: row.type,
+        changes: row.changes,
+        reason: row.reason,
+        read: row.read,
+        createdAt: row.createdAt,
+        reservation: {
+          id: row.reservationId,
+          date: row.slotDate,
+          from: row.slotFrom,
+          to: row.slotTo,
+          tableCode: [...new Set(bookingRows.map(({ tableCode }) => tableCode))]
+            .join(", "),
+          partySize: bookingRows.reduce(
+            (total, booking) => total + booking.partySize,
+            0,
+          ),
+          status: row.reservationStatus,
+        },
+      };
     }));
   }
 
