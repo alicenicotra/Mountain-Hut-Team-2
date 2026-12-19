@@ -1,57 +1,22 @@
-import { randomUUID } from "node:crypto";
-import {
-  test,
-  expect,
-  type APIRequestContext,
-  type Page,
-} from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { SUGGESTED_ROUTES } from "../../src/hikes/utils/suggested-routes.ts";
-import { EMPLOYEE, PASSWORD, uniquePhone } from "../utils.ts";
+import {
+  apiLogIn,
+  dayFromToday,
+  EMPLOYEE,
+  logIn,
+  registerAndLoginHiker,
+  registerHiker,
+  unique,
+} from "../utils.ts";
 import { clickNavMenuItem } from "./navbar.ts";
-
-// "YYYY-MM-DD" in local time, days away from today
-function dayFromToday(offset: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offset);
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${mm}-${dd}`;
-}
 
 // A local "YYYY-MM-DDTHH:MM" as the instant the backend stores
 const asIso = (local: string) => new Date(local).toISOString();
 
-// Different for each test, so that runs don't clash with each other
-const unique = (name: string) => `${name} ${randomUUID().slice(0, 8)}`;
-
-// A new hiker account, created through the API
-async function newHiker(request: APIRequestContext) {
-  const email = `e2e.hiker.${randomUUID()}@example.com`;
-  const res = await request.post("/api/v1/auth/register", {
-    data: {
-      email,
-      password: PASSWORD,
-      name: "E2E",
-      surname: "Hiker",
-      phoneNumber: uniquePhone(),
-    },
-  });
-  expect(res.status()).toBe(201);
-  return email;
-}
-
-async function logIn(page: Page, email: string, password: string) {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page).not.toHaveURL(/\/login/);
-}
-
 // Logs in as a new hiker and opens the register page
 async function openAsNewHiker(page: Page) {
-  const email = await newHiker(page.request);
-  await logIn(page, email, PASSWORD);
+  await registerAndLoginHiker(page);
   await page.getByRole("link", { name: "Register a hike" }).click();
   await expect(page).toHaveURL(/\/hikes$/);
 }
@@ -238,11 +203,8 @@ test.describe("registering a hike (MH-20)", () => {
     request,
   }) => {
     // Another hiker registers a hike, with their own API session
-    const otherEmail = await newHiker(request);
-    const login = await request.post("/api/v1/auth/login", {
-      data: { email: otherEmail, password: PASSWORD },
-    });
-    expect(login.status()).toBe(200);
+    const otherHiker = await registerHiker(request);
+    await apiLogIn(request, otherHiker);
     const otherDestination = unique("Glacier");
     const day = dayFromToday(1);
     const created = await request.post("/api/v1/hikes", {

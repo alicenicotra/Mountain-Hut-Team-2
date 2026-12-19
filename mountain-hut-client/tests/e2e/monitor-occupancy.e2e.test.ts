@@ -1,23 +1,17 @@
-import { randomUUID } from 'node:crypto'
-import { test, expect, type APIRequestContext, type Page, type PlaywrightWorkerArgs } from '@playwright/test'
-import { EMPLOYEE, PASSWORD, uniquePhone } from '../utils.ts'
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import {
+  bookViaApi,
+  createSlotViaApi,
+  dayFromToday,
+  getSeedTables,
+  logInAsEmployee,
+  newHikerRequest,
+  registerAndLoginHiker,
+} from '../utils.ts'
 
 // MH-201: E2E tests for story MH-12 "Monitor occupancy". Every test creates its
 // own slot (on a free far away day) and hikers through the API, and only checks
 // its own slot on the staff slots page. Tables T3 and T4 come from the seed.
-interface Booking {
-  reservations: { reservationId: number; tableId: number; seats: number }[]
-}
-
-// "YYYY-MM-DD" in local time, days away from today
-function dayFromToday(offset: number): string {
-  const d = new Date()
-  d.setDate(d.getDate() + offset)
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mm}-${dd}`
-}
-
 // A far away day without slots, so the booking deadline (2 hours before) never
 // matters and the test does not meet slots of other tests or of the seed
 async function freeFutureDay(request: APIRequestContext): Promise<string> {
@@ -30,73 +24,7 @@ async function freeFutureDay(request: APIRequestContext): Promise<string> {
   throw new Error('No free day found')
 }
 
-async function logIn(page: Page, email: string, password: string) {
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
-  await page.getByRole('button', { name: 'Log in' }).click()
-}
-
-// After this, page.request is logged in as the employee too (same cookies)
-async function logInAsEmployee(page: Page) {
-  await page.goto('/login')
-  await logIn(page, EMPLOYEE.email, EMPLOYEE.password)
-  // MH-173: staff land on the dashboard
-  await expect(page).toHaveURL(/\/employee$/)
-}
-
-interface Table {
-  id: number
-  code: string
-  seats: number
-}
-
-// Seed tables, looked up by code. Tables cannot be deleted, so creating new
-// ones would leave them on the Manage slots page after every run. The expected
-// numbers are computed from their real seats, not hard-coded.
-async function seedTables(request: APIRequestContext, codes: string[]): Promise<Table[]> {
-  const res = await request.get('/api/v1/tables')
-  expect(res.status()).toBe(200)
-  const all: Table[] = await res.json()
-  return codes.map((code) => {
-    const table = all.find((t) => t.code === code)
-    expect(table, `Seed table ${code} must exist`).toBeDefined()
-    return table!
-  })
-}
-
-const seatsOf = (tables: Table[]) => tables.reduce((sum, t) => sum + t.seats, 0)
-
-async function createSlot(
-  request: APIRequestContext,
-  day: string,
-  from: string,
-  to: string,
-  tableIds: number[],
-): Promise<number> {
-  const res = await request.post('/api/v1/slots', { data: { date: day, from, to, tableIds } })
-  expect(res.status()).toBe(201)
-  return (await res.json()).id
-}
-
-// A new hiker with its own API session, so several hikers can book side by side
-// while the page stays logged in as the employee
-async function newHiker(playwright: PlaywrightWorkerArgs['playwright'], baseURL: string | undefined) {
-  const request = await playwright.request.newContext({ baseURL })
-  const email = `e2e.occupancy.${randomUUID()}@example.com`
-  const registered = await request.post('/api/v1/auth/register', {
-    data: { email, password: PASSWORD, name: 'E2E', surname: 'Occupancy', phoneNumber: uniquePhone() },
-  })
-  expect(registered.status()).toBe(201)
-  const login = await request.post('/api/v1/auth/login', { data: { email, password: PASSWORD } })
-  expect(login.status()).toBe(200)
-  return request
-}
-
-async function book(hiker: APIRequestContext, slotId: number, partySize: number): Promise<Booking> {
-  const res = await hiker.post('/api/v1/bookings', { data: { slotId, partySize } })
-  expect(res.status()).toBe(201)
-  return res.json()
-}
+const seatsOf = (tables: { seats: number }[]) => tables.reduce((sum, t) => sum + t.seats, 0)
 
 const slotsOfTheDay = (page: Page) =>
   page.locator('section', { has: page.getByRole('heading', { name: 'Slots of the day' }) })
@@ -132,8 +60,8 @@ test.describe('MH-12: staff see how full each slot is', () => {
 
   test('a new slot without bookings shows 0 booked and all seats available', async ({ page }) => {
     const day = await freeFutureDay(page.request)
-    const tables = await seedTables(page.request, ['T3', 'T4'])
-    await createSlot(page.request, day, '12:00', '14:00', tables.map((t) => t.id))
+    const tables = await getSeedTables(page.request, ['T3', 'T4'])
+    await createSlotViaApi(page.request, day, '12:00', '14:00', tables.map((t) => t.id))
 
     await openSlotsPage(page, day)
 
@@ -148,12 +76,12 @@ test.describe('MH-12: staff see how full each slot is', () => {
 
   test('a hiker booking for 3 shows 3 booked and the rest available', async ({ page, playwright, baseURL }) => {
     const day = await freeFutureDay(page.request)
-    const tables = await seedTables(page.request, ['T3', 'T4'])
-    const slotId = await createSlot(page.request, day, '12:00', '14:00', tables.map((t) => t.id))
+    const tables = await getSeedTables(page.request, ['T3', 'T4'])
+    const slotId = await createSlotViaApi(page.request, day, '12:00', '14:00', tables.map((t) => t.id))
 
-    const hiker = await newHiker(playwright, baseURL)
+    const hiker = await newHikerRequest(playwright, baseURL)
     hikers.push(hiker)
-    await book(hiker, slotId, 3)
+    await bookViaApi(hiker, slotId, 3)
 
     await openSlotsPage(page, day)
 
@@ -162,14 +90,14 @@ test.describe('MH-12: staff see how full each slot is', () => {
 
   test('a booking split across two tables is counted once', async ({ page, playwright, baseURL }) => {
     const day = await freeFutureDay(page.request)
-    const tables = await seedTables(page.request, ['T3', 'T4'])
-    const slotId = await createSlot(page.request, day, '12:00', '14:00', tables.map((t) => t.id))
+    const tables = await getSeedTables(page.request, ['T3', 'T4'])
+    const slotId = await createSlotViaApi(page.request, day, '12:00', '14:00', tables.map((t) => t.id))
 
-    const hiker = await newHiker(playwright, baseURL)
+    const hiker = await newHikerRequest(playwright, baseURL)
     hikers.push(hiker)
     // One more than the biggest table: the backend has to split the party
     const party = Math.max(...tables.map((t) => t.seats)) + 1
-    const booking = await book(hiker, slotId, party)
+    const booking = await bookViaApi(hiker, slotId, party)
     expect(booking.reservations).toHaveLength(2)
 
     await openSlotsPage(page, day)
@@ -180,15 +108,15 @@ test.describe('MH-12: staff see how full each slot is', () => {
 
   test('a canceled booking is no longer counted', async ({ page, playwright, baseURL }) => {
     const day = await freeFutureDay(page.request)
-    const tables = await seedTables(page.request, ['T3', 'T4'])
+    const tables = await getSeedTables(page.request, ['T3', 'T4'])
     const total = seatsOf(tables)
-    const slotId = await createSlot(page.request, day, '12:00', '14:00', tables.map((t) => t.id))
+    const slotId = await createSlotViaApi(page.request, day, '12:00', '14:00', tables.map((t) => t.id))
 
-    const first = await newHiker(playwright, baseURL)
-    const second = await newHiker(playwright, baseURL)
+    const first = await newHikerRequest(playwright, baseURL)
+    const second = await newHikerRequest(playwright, baseURL)
     hikers.push(first, second)
-    const canceled = await book(first, slotId, 3)
-    await book(second, slotId, 2)
+    const canceled = await bookViaApi(first, slotId, 3)
+    await bookViaApi(second, slotId, 2)
 
     await openSlotsPage(page, day)
     await expectOccupancy(page, '12:00–14:00', 5, total)
@@ -202,12 +130,12 @@ test.describe('MH-12: staff see how full each slot is', () => {
 
   test('a full slot shows all seats booked and 0 available', async ({ page, playwright, baseURL }) => {
     const day = await freeFutureDay(page.request)
-    const [table] = await seedTables(page.request, ['T3'])
-    const slotId = await createSlot(page.request, day, '12:00', '14:00', [table.id])
+    const [table] = await getSeedTables(page.request, ['T3'])
+    const slotId = await createSlotViaApi(page.request, day, '12:00', '14:00', [table.id])
 
-    const hiker = await newHiker(playwright, baseURL)
+    const hiker = await newHikerRequest(playwright, baseURL)
     hikers.push(hiker)
-    await book(hiker, slotId, table.seats)
+    await bookViaApi(hiker, slotId, table.seats)
 
     await openSlotsPage(page, day)
 
@@ -221,13 +149,13 @@ test.describe('MH-12: staff see how full each slot is', () => {
 
   test('a slot without tables does not break the page', async ({ page, playwright, baseURL }) => {
     const day = await freeFutureDay(page.request)
-    const tables = await seedTables(page.request, ['T3'])
-    await createSlot(page.request, day, '12:00', '14:00', [])
-    const dinnerId = await createSlot(page.request, day, '19:00', '21:00', tables.map((t) => t.id))
+    const tables = await getSeedTables(page.request, ['T3'])
+    await createSlotViaApi(page.request, day, '12:00', '14:00', [])
+    const dinnerId = await createSlotViaApi(page.request, day, '19:00', '21:00', tables.map((t) => t.id))
 
-    const hiker = await newHiker(playwright, baseURL)
+    const hiker = await newHikerRequest(playwright, baseURL)
     hikers.push(hiker)
-    await book(hiker, dinnerId, 2)
+    await bookViaApi(hiker, dinnerId, 2)
 
     await openSlotsPage(page, day)
 
@@ -250,14 +178,7 @@ test.describe('MH-12: only staff can open the slots page', () => {
   })
 
   test('a hiker does not see the link and cannot open the page', async ({ page }) => {
-    const email = `e2e.occupancy.${randomUUID()}@example.com`
-    const res = await page.request.post('/api/v1/auth/register', {
-      data: { email, password: PASSWORD, name: 'E2E', surname: 'Hiker', phoneNumber: uniquePhone() },
-    })
-    expect(res.status()).toBe(201)
-
-    await page.goto('/login')
-    await logIn(page, email, PASSWORD)
+    await registerAndLoginHiker(page)
     await expect(page).toHaveURL(/\/booking/)
     await expect(page.getByRole('link', { name: 'Manage slots' })).toHaveCount(0)
 

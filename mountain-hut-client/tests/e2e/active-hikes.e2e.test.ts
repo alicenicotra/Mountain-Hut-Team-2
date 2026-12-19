@@ -1,15 +1,15 @@
-import { randomUUID } from 'node:crypto'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { formatHikeTime } from '../../src/hikes/utils/hike-time.ts'
-import { EMPLOYEE, HOUR, PASSWORD, SECOND, unique, uniquePhone } from '../utils.ts'
 
-async function logIn(page: Page, email: string, password: string) {
-  await page.goto('/login')
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
-  await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page).not.toHaveURL(/\/login/)
-}
+import { formatHikeTime } from '../../src/hikes/utils/hike-time.ts'
+import {
+  apiLogIn,
+  HOUR,
+  logInAsEmployee,
+  registerAndLoginHiker,
+  registerHiker,
+  SECOND,
+  unique,
+} from '../utils.ts'
 
 interface HikeOptions {
   destination: string
@@ -24,26 +24,11 @@ interface HikeOptions {
 // in the past, so hikes "on a hike now" are registered a few seconds ahead.
 // Each call logs `request` in as the new hiker, replacing any earlier session.
 async function hikerWithHike(request: APIRequestContext, options: HikeOptions) {
-  const hiker = {
-    email: `e2e.hiker.${randomUUID()}@example.com`,
+  const hiker = await registerHiker(request, {
     name: 'E2E',
     surname: unique('Hiker'),
-    phone: uniquePhone(),
-  }
-  const registered = await request.post('/api/v1/auth/register', {
-    data: {
-      email: hiker.email,
-      password: PASSWORD,
-      name: hiker.name,
-      surname: hiker.surname,
-      phoneNumber: hiker.phone,
-    },
   })
-  expect(registered.status()).toBe(201)
-  const login = await request.post('/api/v1/auth/login', {
-    data: { email: hiker.email, password: PASSWORD },
-  })
-  expect(login.status()).toBe(200)
+  await apiLogIn(request, hiker)
 
   const departAt = Date.now() + options.departInMs
   const returnAt = departAt + options.durationMs
@@ -66,10 +51,6 @@ async function hikerWithHike(request: APIRequestContext, options: HikeOptions) {
 // One explicit, short wait until a moment has passed (plus a small margin)
 async function waitUntil(page: Page, epochMs: number) {
   await page.waitForTimeout(Math.max(0, epochMs - Date.now()) + 500)
-}
-
-async function logInAsEmployee(page: Page) {
-  await logIn(page, EMPLOYEE.email, EMPLOYEE.password)
 }
 
 // Opens the staff page the way an employee would, through the navbar
@@ -214,12 +195,7 @@ test.describe('active hikes for staff (MH-21)', () => {
 
 test.describe('who can see active hikes (MH-21)', () => {
   test('a hiker does not see the link and cannot open the staff page', async ({ page }) => {
-    const email = `e2e.hiker.${randomUUID()}@example.com`
-    const registered = await page.request.post('/api/v1/auth/register', {
-      data: { email, password: PASSWORD, name: 'E2E', surname: 'Hiker', phoneNumber: uniquePhone() },
-    })
-    expect(registered.status()).toBe(201)
-    await logIn(page, email, PASSWORD)
+    await registerAndLoginHiker(page)
 
     await expect(page.getByRole('link', { name: 'Active hikes' })).toHaveCount(0)
 

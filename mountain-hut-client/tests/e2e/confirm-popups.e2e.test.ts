@@ -1,50 +1,13 @@
-import { randomUUID } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
-import { uniquePhone } from "../utils.ts";
+import { bookTable, registerAndLoginHiker } from "../utils.ts";
 
 // MH-180: deleting a booking and logging out ask for confirmation first.
 // Fresh hikers for isolation; the booking uses the seeded 19:00 slot for tomorrow.
 
-function tomorrowDate(): string {
+async function bookTomorrowDinnerForOne(page: Page): Promise<number> {
   const date = new Date();
   date.setDate(date.getDate() + 1);
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${mm}-${dd}`;
-}
-
-async function registerAndLoginHiker(page: Page) {
-  const email = `e2e.confirm.${randomUUID()}@example.com`;
-  const password = "Password123!";
-  const registration = await page.request.post("/api/v1/auth/register", {
-    data: {
-      email,
-      password,
-      name: "E2E",
-      surname: "Confirm",
-      phoneNumber: uniquePhone(),
-      type: "HIKER",
-    },
-  });
-  expect(registration.status()).toBe(201);
-
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page).toHaveURL(/\/booking$/);
-}
-
-async function bookTomorrowDinnerForOne(page: Page): Promise<number> {
-  const date = tomorrowDate();
-  if (Number(date.slice(-2)) === 1) {
-    await page.getByRole("button", { name: /next month/i }).click();
-  }
-  await page.locator(`[data-day="${date}"] button`).click();
-  await page.getByRole("spinbutton", { name: "Party size" }).fill("1");
-  await page.getByRole("button", { name: /19:00/ }).click();
-  await page.getByRole("button", { name: "Book", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Booking confirmed" })).toBeVisible();
+  await bookTable(page, { date, slot: /19:00/, partySize: 1 });
 
   const response = await page.request.get("/api/v1/bookings/mine");
   const bookings = (await response.json()) as Array<{ id: number }>;

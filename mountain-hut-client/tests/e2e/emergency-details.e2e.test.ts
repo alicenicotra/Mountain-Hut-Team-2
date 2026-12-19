@@ -1,7 +1,15 @@
-import { randomUUID } from 'node:crypto'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 import { formatEmergencyTime } from '../../src/hikes/utils/emergency-text.ts'
-import { EMPLOYEE, HOUR, PASSWORD, SECOND, uniquePhone } from '../utils.ts'
+import {
+  apiLogIn,
+  EMPLOYEE,
+  HOUR,
+  logIn,
+  logInAsEmployee,
+  registerHiker,
+  SECOND,
+  unique,
+} from '../utils.ts'
 
 // MH-263: E2E tests of story MH-25 (access emergency details)
 
@@ -24,32 +32,11 @@ const SEEDED = {
   },
 } as const
 
-// Different for each test, so that runs don't clash with each other
-const unique = (name: string) => `${name} ${randomUUID().slice(0, 8)}`
-
-async function apiLogIn(request: APIRequestContext, user: { email: string; password: string }) {
-  const res = await request.post('/api/v1/auth/login', { data: user })
-  expect(res.status()).toBe(200)
-}
-
-async function logIn(page: Page, user: { email: string; password: string }) {
-  await page.goto('/login')
-  await page.getByLabel('Email').fill(user.email)
-  await page.getByLabel('Password').fill(user.password)
-  await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page).not.toHaveURL(/\/login/)
-}
-
 // A new hiker who registers one hike with two companions, through the API.
 // It logs `request` in as the new hiker.
 async function hikerWithHike(request: APIRequestContext, departInMs: number) {
-  const user = { email: `e2e.hiker.${randomUUID()}@example.com`, password: PASSWORD }
-  const surname = unique('Hiker')
-  const phone = uniquePhone()
-  const registered = await request.post('/api/v1/auth/register', {
-    data: { ...user, name: 'E2E', surname, phoneNumber: phone },
-  })
-  expect(registered.status()).toBe(201)
+  const user = await registerHiker(request, { surname: unique('Hiker') })
+  const { phone } = user;
   await apiLogIn(request, user)
 
   const departAt = Date.now() + departInMs
@@ -69,7 +56,7 @@ async function hikerWithHike(request: APIRequestContext, departInMs: number) {
   expect(created.status()).toBe(201)
   const { id } = (await created.json()) as { id: number }
 
-  return { user, fullName: `E2E ${surname}`, phone, hike: { ...hike, id }, departAt }
+  return { user, fullName: `${user.name} ${user.surname}`, phone, hike: { ...hike, id }, departAt }
 }
 
 const emergencyUrl = (hikeId: number) => `/employee/hikes/${hikeId}/emergency`
@@ -83,7 +70,7 @@ const fact = (page: Page, sectionName: string, label: string) =>
 
 test.describe('emergency details for staff (MH-25)', () => {
   test('staff open them from Active hikes and see all the sections', async ({ page, request }) => {
-    await logIn(page, EMPLOYEE)
+    await logInAsEmployee(page)
     const { fullName, phone, hike, departAt } = await hikerWithHike(request, 3 * SECOND)
     // The hike must have departed to be "on a hike now"
     await page.waitForTimeout(Math.max(0, departAt - Date.now()) + 500)
@@ -180,7 +167,7 @@ test.describe('emergency details for staff (MH-25)', () => {
   test("'Copy details' puts a readable text in the clipboard", async ({ page, request, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     const { fullName, phone, hike } = await hikerWithHike(request, 24 * HOUR)
-    await logIn(page, EMPLOYEE)
+    await logInAsEmployee(page)
     await page.goto(emergencyUrl(hike.id))
     // The hike leaves tomorrow
     await expect(page.getByText('Not departed yet', { exact: true })).toBeVisible()
@@ -207,7 +194,7 @@ test.describe('emergency details for staff (MH-25)', () => {
 test.describe('who can see the emergency details (MH-25)', () => {
   test('a hiker cannot open them, not even for their own hike', async ({ page, request }) => {
     const { user, hike } = await hikerWithHike(request, 24 * HOUR)
-    await logIn(page, user)
+    await logIn(page, user.email, user.password)
 
     await page.goto(emergencyUrl(hike.id))
 

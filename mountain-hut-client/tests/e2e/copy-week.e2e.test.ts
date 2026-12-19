@@ -1,27 +1,21 @@
-import { randomUUID } from "node:crypto";
 import {
   test,
   expect,
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
-import { EMPLOYEE, uniquePhone } from "../utils.ts";
-
-// Date-only arithmetic in UTC, like the copy-week form and API
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
-// "YYYY-MM-DD" in local time, days away from today
-function dayFromToday(offset: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offset);
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${mm}-${dd}`;
-}
+import {
+  addDays,
+  apiLogIn,
+  bookViaApi,
+  chooseSlotsDay,
+  dayFromToday,
+  fillSlotTimes,
+  logInAsEmployee,
+  registerHiker,
+  slotsOfTheDay,
+  tableTile,
+} from "../utils.ts";
 
 // A far away Monday whose week and the three after it have no slots yet, so
 // leftovers of earlier runs in a local database cannot get in the way. It
@@ -43,12 +37,7 @@ async function freeMonday(page: Page): Promise<string> {
 }
 
 async function openAsEmployee(page: Page) {
-  await page.goto('/login')
-  await page.getByLabel('Email').fill(EMPLOYEE.email)
-  await page.getByLabel('Password').fill(EMPLOYEE.password)
-  await page.getByRole('button', { name: 'Log in' }).click()
-  // MH-173: staff land on the dashboard, then open Manage slots
-  await expect(page).toHaveURL(/\/employee$/)
+  await logInAsEmployee(page);
   await page.goto('/employee/slots')
 }
 
@@ -59,22 +48,8 @@ async function bookAsNewHiker(
   day: string,
   from: string,
 ) {
-  const email = `e2e.hiker.${randomUUID()}@example.com`;
-  const password = "Password123!";
-  const registered = await request.post("/api/v1/auth/register", {
-    data: {
-      email,
-      password,
-      name: "E2E",
-      surname: "Hiker",
-      phoneNumber: uniquePhone(),
-    },
-  });
-  expect(registered.status()).toBe(201);
-  const login = await request.post("/api/v1/auth/login", {
-    data: { email, password },
-  });
-  expect(login.status()).toBe(200);
+  const hiker = await registerHiker(request);
+  await apiLogIn(request, hiker);
 
   const slots: { id: number; from: string }[] = await (
     await request.get(`/api/v1/slots?from=${day}&to=${day}`)
@@ -82,16 +57,9 @@ async function bookAsNewHiker(
   const slot = slots.find((s) => s.from === from);
   expect(slot).toBeDefined();
 
-  const booking = await request.post("/api/v1/bookings", {
-    data: { slotId: slot!.id, partySize: 1 },
-  });
-  expect(booking.status()).toBe(201);
+  await bookViaApi(request, slot!.id, 1);
 }
 
-const slotsOfTheDay = (page: Page) =>
-  page.locator("section", {
-    has: page.getByRole("heading", { name: "Slots of the day" }),
-  });
 const copySection = (page: Page) =>
   page.locator("section", {
     has: page.getByRole("heading", { name: "Copy weekly schedule" }),
@@ -99,14 +67,6 @@ const copySection = (page: Page) =>
 const copyButton = (page: Page) =>
   page.getByRole("button", { name: "Copy week" });
 const dayField = (page: Page) => page.getByLabel("Day", { exact: true });
-const tile = (page: Page, code: string) =>
-  page.getByRole("button", { name: new RegExp(`^${code} `) });
-
-async function chooseDay(page: Page, day: string) {
-  await dayField(page).fill(day);
-  await expect(dayField(page)).toHaveValue(day);
-  await expect(slotsOfTheDay(page).getByText("Loading…")).toHaveCount(0);
-}
 
 async function createSlotOn(
   page: Page,
@@ -115,11 +75,9 @@ async function createSlotOn(
   to: string,
   tables: string[],
 ) {
-  await chooseDay(page, day);
-  await page.getByLabel("Start").fill(from);
-  await page.getByLabel("End").fill(to);
-  await page.getByLabel("End").blur();
-  for (const code of tables) await tile(page, code).click();
+  await chooseSlotsDay(page, day);
+  await fillSlotTimes(page, from, to);
+  for (const code of tables) await tableTile(page, code).click();
   await page.getByRole("button", { name: /^Create slot/ }).click();
   await expect(page.getByText(`Slot ${from}–${to} created`)).toBeVisible();
 }
@@ -153,16 +111,16 @@ test.describe("copying a weekly schedule (MH-09)", () => {
     await expect(slotsOfTheDay(page).getByText("6 seats")).toBeVisible();
 
     // Same weekday, same time, same tables
-    await chooseDay(page, addDays(target, 2));
+    await chooseSlotsDay(page, addDays(target, 2));
     await expect(slotsOfTheDay(page).getByText("19:00–21:00")).toBeVisible();
     await expect(slotsOfTheDay(page).getByText("2 seats")).toBeVisible();
 
     // A day without slots in the source week stays empty
-    await chooseDay(page, addDays(target, 1));
+    await chooseSlotsDay(page, addDays(target, 1));
     await expect(slotsOfTheDay(page).getByText("No slots yet")).toBeVisible();
 
     // The source week is untouched
-    await chooseDay(page, monday);
+    await chooseSlotsDay(page, monday);
     await expect(slotsOfTheDay(page).getByText("12:00–13:00")).toBeVisible();
 
     // And hikers can book the copied slot
@@ -187,10 +145,10 @@ test.describe("copying a weekly schedule (MH-09)", () => {
     await expect(dayField(page)).toHaveValue(addDays(monday, 7));
     await expect(slotsOfTheDay(page).getByText("12:00–14:00")).toBeVisible();
 
-    await chooseDay(page, addDays(monday, 14));
+    await chooseSlotsDay(page, addDays(monday, 14));
     await expect(slotsOfTheDay(page).getByText("12:00–14:00")).toBeVisible();
 
-    await chooseDay(page, addDays(monday, 21));
+    await chooseSlotsDay(page, addDays(monday, 21));
     await expect(slotsOfTheDay(page).getByText("No slots yet")).toBeVisible();
   });
 
@@ -205,7 +163,7 @@ test.describe("copying a weekly schedule (MH-09)", () => {
     await createSlotOn(page, target, "15:00", "16:00", ["T2"]);
     await createSlotOn(page, addDays(target, 1), "12:30", "13:30", ["T3"]);
 
-    await chooseDay(page, monday);
+    await chooseSlotsDay(page, monday);
     await copyButton(page).click();
 
     await expect(page.getByText(/Copied 1 slots? into 1 week/)).toBeVisible();
@@ -216,7 +174,7 @@ test.describe("copying a weekly schedule (MH-09)", () => {
     await expect(slotsOfTheDay(page).getByText("15:00–16:00")).toHaveCount(0);
 
     // Tuesday had no slot in the source week, so its old slot is gone too
-    await chooseDay(page, addDays(target, 1));
+    await chooseSlotsDay(page, addDays(target, 1));
     await expect(slotsOfTheDay(page).getByText("No slots yet")).toBeVisible();
   });
 
@@ -232,7 +190,7 @@ test.describe("copying a weekly schedule (MH-09)", () => {
     await bookAsNewHiker(request, addDays(target, 2), "19:00");
 
     // Back to the source week, so that the form copies from it
-    await chooseDay(page, monday);
+    await chooseSlotsDay(page, monday);
     await copyButton(page).click();
 
     await expect(copySection(page).getByRole("alert")).toContainText(
@@ -242,14 +200,14 @@ test.describe("copying a weekly schedule (MH-09)", () => {
     await expect(dayField(page)).toHaveValue(monday);
 
     // The booked slot is still there, and nothing was copied
-    await chooseDay(page, addDays(target, 2));
+    await chooseSlotsDay(page, addDays(target, 2));
     await expect(slotsOfTheDay(page).getByText("19:00–21:00")).toBeVisible();
-    await chooseDay(page, target);
+    await chooseSlotsDay(page, target);
     await expect(slotsOfTheDay(page).getByText("No slots yet")).toBeVisible();
   });
 
   test("says so when the source week has no slots", async ({ page }) => {
-    await chooseDay(page, await freeMonday(page));
+    await chooseSlotsDay(page, await freeMonday(page));
 
     await copyButton(page).click();
 
@@ -260,7 +218,7 @@ test.describe("copying a weekly schedule (MH-09)", () => {
 
   test("does not allow copying a week onto itself", async ({ page }) => {
     const monday = await freeMonday(page);
-    await chooseDay(page, monday);
+    await chooseSlotsDay(page, monday);
 
     await page
       .getByLabel("First destination week", { exact: true })
@@ -274,7 +232,7 @@ test.describe("copying a weekly schedule (MH-09)", () => {
 
   test("does not allow copying into the past", async ({ page }) => {
     // From two weeks ago, the suggested destination is last week
-    await chooseDay(page, dayFromToday(-14));
+    await chooseSlotsDay(page, dayFromToday(-14));
 
     await expect(
       page.getByText("The destination week must not start in the past."),

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   test,
   expect,
@@ -7,84 +6,24 @@ import {
   type Page,
 } from "@playwright/test";
 import { clickNavMenuItem } from "./navbar.ts";
-import { EMPLOYEE, HUT_TIME_ZONE, hutDate, PASSWORD, toDateString, uniquePhone } from "../utils.ts";
+import {
+  apiLogIn,
+  bookTable,
+  createSlotForTables,
+  EMPLOYEE,
+  farFutureDay,
+  fillLoginForm,
+  HUT_TIME_ZONE,
+  hutInstant,
+  logInAsEmployee,
+  registerHiker,
+  tomorrowDate,
+  type Hiker,
+} from "../utils.ts";
 
 // MH-14 / MH-245: staff edits send reservation notifications to the hiker
 // (toast, navbar badge and highlighted change in My bookings).
 test.use({ timezoneId: HUT_TIME_ZONE });
-
-interface Hiker {
-  id: number;
-  name: string;
-  surname: string;
-  email: string;
-  password: string;
-  phone: string;
-}
-
-interface Credentials {
-  email: string;
-  password: string;
-}
-
-function tomorrowDate(): string {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  return toDateString(tomorrow);
-}
-
-// A far away day, different for each test, so runs do not clash with each
-// other or with the seed
-function freeDay(): string {
-  const d = new Date(`${hutDate()}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 400 + Math.floor(Math.random() * 25000));
-  return d.toISOString().slice(0, 10);
-}
-
-// The instant of a day and time of the hut, also when the tests run in UTC
-function hutInstant(date: string, time: string): Date {
-  const asUtc = new Date(`${date}T${time}:00Z`);
-  const inHut = new Date(
-    asUtc.toLocaleString("en-US", { timeZone: HUT_TIME_ZONE }),
-  );
-  const inUtc = new Date(asUtc.toLocaleString("en-US", { timeZone: "UTC" }));
-  return new Date(asUtc.getTime() - (inHut.getTime() - inUtc.getTime()));
-}
-
-async function registerHiker(request: APIRequestContext): Promise<Hiker> {
-  const id = randomUUID().replaceAll("-", "").slice(0, 10);
-  const password = PASSWORD;
-  const hiker = {
-    name: `Notify${id}`,
-    surname: `Hiker${id}`,
-    email: `e2e.notify.${id}@example.com`,
-    password,
-    phone: uniquePhone(),
-  };
-  const res = await request.post("/api/v1/auth/register", {
-    data: {
-      email: hiker.email,
-      password,
-      name: hiker.name,
-      surname: hiker.surname,
-      phoneNumber: hiker.phone,
-    },
-  });
-  expect(res.status()).toBe(201);
-  const created = (await res.json()) as { id: number };
-  return { ...hiker, id: created.id };
-}
-
-async function apiLogin(request: APIRequestContext, user: Credentials) {
-  const res = await request.post("/api/v1/auth/login", { data: user });
-  expect(res.status()).toBe(200);
-}
-
-async function newPage(browser: Browser, baseURL: string | undefined) {
-  const context = await browser.newContext({ baseURL });
-  const page = await context.newPage();
-  return { context, page };
-}
 
 function waitForNotificationList(page: Page) {
   return page.waitForResponse((response) => {
@@ -106,10 +45,15 @@ function waitForMarkRead(page: Page) {
   });
 }
 
+async function newPage(browser: Browser, baseURL: string | undefined) {
+  const context = await browser.newContext({ baseURL });
+  const page = await context.newPage();
+  return { context, page };
+}
+
 async function logInAsHiker(page: Page, hiker: Hiker) {
   await page.goto("/login");
-  await page.getByLabel("Email").fill(hiker.email);
-  await page.getByLabel("Password").fill(hiker.password);
+  await fillLoginForm(page, hiker.email, hiker.password);
   const fetched = waitForNotificationList(page);
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/booking$/);
@@ -133,51 +77,15 @@ async function bookTomorrowDinner(page: Page, partySize: number) {
   await expect(
     page.getByRole("heading", { name: "Book a table" }),
   ).toBeVisible();
-  if (Number(day.slice(-2)) === 1) {
-    await page.getByRole("button", { name: /next month/i }).click();
-  }
-  await page.locator(`[data-day="${day}"] button`).click();
-  await page
-    .getByRole("spinbutton", { name: "Party size" })
-    .fill(String(partySize));
-  await page.getByRole("button", { name: /19:00/ }).click();
-  await page.getByRole("button", { name: "Book", exact: true }).click();
-
-  await expect(
-    page.getByRole("heading", { name: "Booking confirmed" }),
-  ).toBeVisible();
+  await bookTable(page, {
+    date: new Date(`${day}T12:00:00`),
+    slot: /19:00/,
+    partySize,
+  });
   await expect(
     page.getByText(`${partySize} ${partySize === 1 ? "person" : "people"}`),
   ).toBeVisible();
   return day;
-}
-
-async function logInAsStaff(page: Page) {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(EMPLOYEE.email);
-  await page.getByLabel("Password").fill(EMPLOYEE.password);
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page).toHaveURL(/\/employee$/);
-}
-
-async function createSlot(
-  api: APIRequestContext,
-  day: string,
-  from: string,
-  to: string,
-  tableCode = "T4",
-) {
-  const tablesRes = await api.get("/api/v1/tables");
-  expect(tablesRes.status()).toBe(200);
-  const tables = (await tablesRes.json()) as { id: number; code: string }[];
-  const table = tables.find((t) => t.code === tableCode);
-  expect(table).toBeDefined();
-
-  const res = await api.post("/api/v1/slots", {
-    data: { date: day, from, to, tableIds: [table!.id] },
-  });
-  expect(res.status()).toBe(201);
-  return ((await res.json()) as { id: number }).id;
 }
 
 async function createStaffBooking(
@@ -286,7 +194,7 @@ test.describe("MH-14 / MH-245: reservation change notifications", () => {
       await logOut(page);
 
       // Employee logs in and changes the party size from 2 to 4
-      await logInAsStaff(staff.page);
+      await logInAsEmployee(staff.page);
       await editViaStaffUi(staff.page, day, bookingId, "4");
       // Staff are not the recipient: no toast or badge on the employee page
       await expect(toast(staff.page)).toHaveCount(0);
@@ -349,7 +257,7 @@ test.describe("MH-14 / MH-245: reservation change notifications", () => {
       if (bookingId !== undefined) {
         const hikerApi = await playwright.request.newContext({ baseURL });
         try {
-          await apiLogin(hikerApi, hiker);
+          await apiLogIn(hikerApi, hiker);
           const cancelled = await hikerApi.delete(
             `/api/v1/bookings/${bookingId}`,
           );
@@ -391,9 +299,9 @@ test.describe("MH-14 / MH-245: reservation change notifications", () => {
       request,
     }) => {
       const hiker = await registerHiker(request);
-      await apiLogin(request, EMPLOYEE);
-      const day = freeDay();
-      const slotId = await createSlot(request, day, "12:00", "13:00");
+      await apiLogIn(request, EMPLOYEE);
+      const day = farFutureDay();
+      const slotId = await createSlotForTables(request, day, "12:00", "13:00", ["T4"]);
       const bookingId = await createStaffBooking(request, hiker.id, slotId, 2);
       await editBookingViaApi(request, bookingId, { partySize: 4 });
 
@@ -444,10 +352,10 @@ test.describe("MH-14 / MH-245: reservation change notifications", () => {
     request,
   }) => {
     const hiker = await registerHiker(request);
-    await apiLogin(request, EMPLOYEE);
-    const day = freeDay();
-    const slotA = await createSlot(request, day, "18:00", "19:00");
-    const slotB = await createSlot(request, day, "20:00", "21:00");
+    await apiLogIn(request, EMPLOYEE);
+    const day = farFutureDay();
+    const slotA = await createSlotForTables(request, day, "18:00", "19:00", ["T4"]);
+    const slotB = await createSlotForTables(request, day, "20:00", "21:00", ["T4"]);
     const bookingA = await createStaffBooking(request, hiker.id, slotA, 2);
     const bookingB = await createStaffBooking(request, hiker.id, slotB, 2);
 
@@ -541,14 +449,15 @@ test.describe("MH-14 / MH-245: reservation change notifications", () => {
     const staff = await newPage(browser, baseURL);
     let hikerApi: APIRequestContext | undefined;
     try {
-      await logInAsStaff(staff.page);
+      await logInAsEmployee(staff.page);
       const hiker = await registerHiker(staff.page.request);
-      const day = freeDay();
-      const slotId = await createSlot(
+      const day = farFutureDay();
+      const slotId = await createSlotForTables(
         staff.page.request,
         day,
         "12:00",
         "13:00",
+        ["T4"],
       );
       const bookingId = await createStaffBooking(
         staff.page.request,
@@ -570,7 +479,7 @@ test.describe("MH-14 / MH-245: reservation change notifications", () => {
 
       // The notification exists for the hiker, not for the staff member
       hikerApi = await playwright.request.newContext({ baseURL });
-      await apiLogin(hikerApi, hiker);
+      await apiLogIn(hikerApi, hiker);
       const notifications = await listNotifications(hikerApi);
       expect(notifications).toHaveLength(1);
       expect(notifications[0].read).toBe(false);
@@ -588,9 +497,9 @@ test.describe("MH-14 / MH-245: reservation change notifications", () => {
   }) => {
     const hiker1 = await registerHiker(request);
     const hiker2 = await registerHiker(request);
-    await apiLogin(request, EMPLOYEE);
-    const day = freeDay();
-    const slotId = await createSlot(request, day, "12:00", "13:00");
+    await apiLogIn(request, EMPLOYEE);
+    const day = farFutureDay();
+    const slotId = await createSlotForTables(request, day, "12:00", "13:00", ["T4"]);
     const bookingId = await createStaffBooking(request, hiker1.id, slotId, 2);
     await editBookingViaApi(request, bookingId, { partySize: 4 });
 
@@ -613,7 +522,7 @@ test.describe("MH-14 / MH-245: reservation change notifications", () => {
     // The first hiker's notification is still unread
     const hiker1Api = await playwright.request.newContext({ baseURL });
     try {
-      await apiLogin(hiker1Api, hiker1);
+      await apiLogIn(hiker1Api, hiker1);
       const unreadRes = await hiker1Api.get(
         "/api/v1/reservation-notifications?unreadOnly=true",
       );
