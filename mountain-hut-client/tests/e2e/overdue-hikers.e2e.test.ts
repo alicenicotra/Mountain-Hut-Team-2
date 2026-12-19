@@ -1,5 +1,7 @@
 import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test'
+
 import { clickNavMenuItem } from './navbar.ts'
+import { EMPLOYEE, WARDEN } from '../utils.ts'
 
 // MH-122: E2E tests of story MH-24 (identify overdue hikers).
 //
@@ -12,8 +14,6 @@ import { clickNavMenuItem } from './navbar.ts'
 // in order and are not retried: a retry would start from the changed state.
 test.describe.configure({ mode: 'serial', retries: 0 })
 
-const EMPLOYEE = { email: 'test.employee@example.com', password: 'Password123!' }
-const WARDEN = { email: 'warden@example.com', password: 'warden' }
 const SEEDED = {
   'Mario Rossi': { email: 'mario.rossi@example.com', password: 'mariorossi', destination: 'Rifugio del Monviso' },
   'Giulia Verdi': { email: 'giulia.verdi@example.com', password: 'giuliaverdi', destination: 'Rifugio Quintino Sella' },

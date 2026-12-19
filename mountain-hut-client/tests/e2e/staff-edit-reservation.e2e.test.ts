@@ -5,13 +5,8 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
-import { HUT_TIME_ZONE, hutDate } from "../utils.ts";
 
-const EMPLOYEE = {
-  email: "test.employee@example.com",
-  password: "Password123!",
-};
-const PASSWORD = "Password123!";
+import { EMPLOYEE, HUT_TIME_ZONE, hutDate, PASSWORD } from "../utils.ts";
 
 test.use({ timezoneId: HUT_TIME_ZONE });
 

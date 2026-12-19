@@ -1,12 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { uniquePhone } from '../utils.ts'
-
-// From the backend seed, see the server README
-const EMPLOYEE = { email: 'test.employee@example.com', password: 'Password123!' }
-const PASSWORD = 'Password123!'
-
-const unique = (name: string) => `${name} ${randomUUID().slice(0, 8)}`
+import { EMPLOYEE, PASSWORD, unique, uniquePhone } from '../utils.ts'
 
 function dayFromToday(offset: number): string {
   const d = new Date()

@@ -7,18 +7,10 @@ import {
   type Page,
 } from "@playwright/test";
 import { clickNavMenuItem } from "./navbar.ts";
-import { hutDate, toDateString, uniquePhone } from "../utils.ts";
+import { EMPLOYEE, HUT_TIME_ZONE, hutDate, PASSWORD, toDateString, uniquePhone } from "../utils.ts";
 
 // MH-14 / MH-245: staff edits send reservation notifications to the hiker
 // (toast, navbar badge and highlighted change in My bookings).
-
-const EMPLOYEE = {
-  email: "test.employee@example.com",
-  password: "Password123!",
-};
-const PASSWORD = "Password123!";
-const HUT_TIME_ZONE = "Europe/Rome";
-
 test.use({ timezoneId: HUT_TIME_ZONE });
 
 interface Hiker {

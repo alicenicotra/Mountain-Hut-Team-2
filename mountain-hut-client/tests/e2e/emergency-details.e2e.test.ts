@@ -1,13 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 import { formatEmergencyTime } from '../../src/hikes/utils/emergency-text.ts'
-import { uniquePhone } from '../utils.ts'
+import { EMPLOYEE, HOUR, PASSWORD, SECOND, uniquePhone } from '../utils.ts'
 
 // MH-263: E2E tests of story MH-25 (access emergency details)
-
-// From the backend seed, see the server README
-const EMPLOYEE = { email: 'test.employee@example.com', password: 'Password123!' }
-const PASSWORD = 'Password123!'
 
 // The overdue hikes of the seed. The API cannot create them: a departure must be
 // in the future, and a hike is overdue 2 hours after the expected return.
@@ -27,9 +23,6 @@ const SEEDED = {
     points: 'Pian del Re → Lago Verde',
   },
 } as const
-
-const SECOND = 1000
-const HOUR = 60 * 60 * SECOND
 
 // Different for each test, so that runs don't clash with each other
 const unique = (name: string) => `${name} ${randomUUID().slice(0, 8)}`

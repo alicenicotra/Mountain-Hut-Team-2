@@ -1,12 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
+import { EMPLOYEE, HUT_TIME_ZONE, hutDate } from '../utils.ts'
 
 // MH-136 — E2E tests for MH-11: view meal times, menus, dishes and allergens.
 // Unlike unit tests, the happy paths use the real /api/v1 routes and database.
 // Requires MH-133 + MH-134 + MH-114/115 to be integrated before execution.
-
-const HUT_TIME_ZONE = 'Europe/Rome'
-const EMPLOYEE = { email: 'test.employee@example.com', password: 'Password123!' }
 
 test.use({ timezoneId: HUT_TIME_ZONE })
 
@@ -27,20 +25,6 @@ type Meal = {
   menus: { id: number; name: string; allergens: Allergen[] }[]
 }
 
-function todayAtHut(): string {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-GB', {
-      timeZone: HUT_TIME_ZONE,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    })
-      .formatToParts(new Date())
-      .map((part) => [part.type, part.value]),
-  )
-  return `${parts.year}-${parts.month}-${parts.day}`
-}
-
 function addDays(day: string, offset: number): string {
   const date = new Date(`${day}T12:00:00Z`)
   date.setUTCDate(date.getUTCDate() + offset)
@@ -49,7 +33,7 @@ function addDays(day: string, offset: number): string {
 
 // Avoid the demo seed and other E2E tests; each test uses a different future day.
 function unusedDay(): string {
-  return addDays(todayAtHut(), 365 + Math.floor(Math.random() * 20000))
+  return addDays(hutDate(), 365 + Math.floor(Math.random() * 20000))
 }
 
 async function signInEmployee(page: Page) {

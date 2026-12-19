@@ -1,14 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 import { formatHikeTime } from '../../src/hikes/utils/hike-time.ts'
-import { unique, uniquePhone } from '../utils.ts'
-
-// From the backend seed, see the server README
-const EMPLOYEE = { email: 'test.employee@example.com', password: 'Password123!' }
-const PASSWORD = 'Password123!'
-
-const SECOND = 1000
-const HOUR = 60 * 60 * SECOND
+import { EMPLOYEE, HOUR, PASSWORD, SECOND, unique, uniquePhone } from '../utils.ts'
 
 async function logIn(page: Page, email: string, password: string) {
   await page.goto('/login')

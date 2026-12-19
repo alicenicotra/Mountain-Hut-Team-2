@@ -1,16 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type APIRequestContext, type Page, type PlaywrightWorkerArgs } from '@playwright/test'
-import { uniquePhone } from '../utils.ts'
+import { EMPLOYEE, PASSWORD, uniquePhone } from '../utils.ts'
 
 // E2E tests for the staff dashboard (MH-173, story MH-12): the month and week
 // calendar with booked and free seats. Every test creates its own slots on a
 // free day a few months ahead (the dashboard has no date picker, so the test
 // clicks "Next month" to get there) and only checks that day.
 // Tables T3 and T4 come from the seed.
-
-// From the backend seed, see the server README
-const EMPLOYEE = { email: 'test.employee@example.com', password: 'Password123!' }
-const PASSWORD = 'Password123!'
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = [

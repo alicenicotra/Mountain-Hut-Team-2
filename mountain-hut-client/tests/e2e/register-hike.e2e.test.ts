@@ -6,15 +6,8 @@ import {
   type Page,
 } from "@playwright/test";
 import { SUGGESTED_ROUTES } from "../../src/hikes/utils/suggested-routes.ts";
-import { uniquePhone } from "../utils.ts";
+import { EMPLOYEE, PASSWORD, uniquePhone } from "../utils.ts";
 import { clickNavMenuItem } from "./navbar.ts";
-
-// From the backend seed, see the server README
-const EMPLOYEE = {
-  email: "test.employee@example.com",
-  password: "Password123!",
-};
-const PASSWORD = "Password123!";
 
 // "YYYY-MM-DD" in local time, days away from today
 function dayFromToday(offset: number): string {

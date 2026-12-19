@@ -5,13 +5,7 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
-import { uniquePhone } from "../utils.ts";
-
-// From the backend seed, see the server README
-const EMPLOYEE = {
-  email: "test.employee@example.com",
-  password: "Password123!",
-};
+import { EMPLOYEE, uniquePhone } from "../utils.ts";
 
 // Date-only arithmetic in UTC, like the copy-week form and API
 function addDays(date: string, days: number): string {

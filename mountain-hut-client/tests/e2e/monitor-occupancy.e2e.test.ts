@@ -1,15 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect, type APIRequestContext, type Page, type PlaywrightWorkerArgs } from '@playwright/test'
-import { uniquePhone } from '../utils.ts'
+import { EMPLOYEE, PASSWORD, uniquePhone } from '../utils.ts'
 
 // MH-201: E2E tests for story MH-12 "Monitor occupancy". Every test creates its
 // own slot (on a free far away day) and hikers through the API, and only checks
 // its own slot on the staff slots page. Tables T3 and T4 come from the seed.
-
-// From the backend seed, see the server README
-const EMPLOYEE = { email: 'test.employee@example.com', password: 'Password123!' }
-const PASSWORD = 'Password123!'
-
 interface Booking {
   reservations: { reservationId: number; tableId: number; seats: number }[]
 }

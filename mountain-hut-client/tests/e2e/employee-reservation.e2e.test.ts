@@ -6,14 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { clickNavMenuItem } from "./navbar.ts";
-
-// From the backend seed, see the server README
-const EMPLOYEE = {
-  email: "test.employee@example.com",
-  password: "Password123!",
-};
-const PASSWORD = "Password123!";
-const HUT_TIME_ZONE = "Europe/Rome";
+import { EMPLOYEE, HUT_TIME_ZONE, PASSWORD } from "../utils.ts";
 
 // The backend reads slot times as hut time, also when CI runs in UTC
 test.use({ timezoneId: HUT_TIME_ZONE });

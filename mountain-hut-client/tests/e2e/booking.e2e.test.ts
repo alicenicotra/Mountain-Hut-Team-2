@@ -1,12 +1,12 @@
 import { test, expect } from '@playwright/test'
 
-import { toDateString } from '../utils.ts'
+import { PASSWORD, toDateString } from '../utils.ts'
 
 test('hiker logs in and books a table', async ({ page }) => {
   // fresh hiker for every run, so the test never hits "already booked"
   const id = Date.now()
   const email = `e2e.hiker.${id}@example.com`
-  const password = 'Password123!'
+  const password = PASSWORD
 
   const res = await page.request.post('/api/v1/auth/register', {
     data: {

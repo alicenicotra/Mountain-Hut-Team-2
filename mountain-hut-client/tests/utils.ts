@@ -6,6 +6,13 @@ import { randomUUID } from 'node:crypto'
 // SHARED VARIABLES
 //
 export const HUT_TIME_ZONE = "Europe/Rome";
+export const WARDEN = { email: 'warden@example.com', password: 'warden' }
+
+export const PASSWORD = 'Password123!'
+export const EMPLOYEE = { email: 'test.employee@example.com', password: PASSWORD }
+
+export const SECOND = 1000
+export const HOUR = 60 * 60 * SECOND
 
 //
 // FORMATTING
