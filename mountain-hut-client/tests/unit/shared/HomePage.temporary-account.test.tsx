@@ -85,12 +85,12 @@ describe('HomePage: waiting for the password of a temporary account', () => {
 
   it('checks at once when the user comes back to the window', async () => {
     render(home(fakeUser('TEMPORARY')))
-    refreshUser.mockResolvedValue(null) // the password change closed the session
+    refreshUser.mockResolvedValue(null) // session closed / logged out
 
     fireEvent.focus(window)
     await advance(0)
 
-    expect(screen.getByText(PASSWORD_UPDATED)).toBeInTheDocument()
+    expect(screen.getByText('Login page:')).toBeInTheDocument()
   })
 
   it('checks on the changes of the other tabs, only when they are about the account', async () => {

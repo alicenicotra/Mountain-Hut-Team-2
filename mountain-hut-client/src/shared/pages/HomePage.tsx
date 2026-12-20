@@ -89,7 +89,12 @@ export default function HomePage() {
   useEffect(() => {
     if (!wasTemporaryRef.current) return;
 
-    if (!user || user.type !== "TEMPORARY") {
+    if (!user) {
+      navigate("/login", { replace: true });
+      return;
+    }
+
+    if (user.type !== "TEMPORARY") {
       logout().catch(() => {});
       navigate("/login", {
         state: { message: "Password updated successfully. Please log in with your new password." },
@@ -104,7 +109,11 @@ export default function HomePage() {
       try {
         const u = await refreshUser();
         if (cancelled) return;
-        if (!u || u.type !== "TEMPORARY") {
+        if (!u) {
+          navigate("/login", { replace: true });
+          return;
+        }
+        if (u.type !== "TEMPORARY") {
           await logout();
           navigate("/login", {
             state: { message: "Password updated successfully. Please log in with your new password." },
