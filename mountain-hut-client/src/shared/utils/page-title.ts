@@ -18,15 +18,33 @@ const TITLES: Record<string, string> = {
   "/employee/hikes": "Active hikes",
 };
 
+const DYNAMIC_TITLES: Array<{ pattern: RegExp; title: string }> = [
+  {
+    pattern: /^\/employee\/hikes\/[^/]+\/emergency$/,
+    title: "Emergency details",
+  },
+  { pattern: /^\/employee\/slots\/[^/]+\/menus$/, title: "Slot menus" },
+];
+
 export function pageTitle(pathname: string): string {
-  if (pathname === "/") return APP_NAME;
+  if (pathname === "/") {
+    return APP_NAME;
+  }
+
   // "/booking/" is the same page as "/booking"
   let pathEnd = pathname.length;
-  while (pathEnd > 1 && pathname[pathEnd - 1] === "/") pathEnd--;
+  while (pathEnd > 1 && pathname[pathEnd - 1] === "/") {
+    pathEnd--;
+  }
   const path = pathname.slice(0, pathEnd);
-  // MH-260: one page per hike, so it cannot be a key of TITLES
-  const title = /^\/employee\/hikes\/[^/]+\/emergency$/.test(path)
-    ? "Emergency details"
-    : (TITLES[path] ?? "Page not found");
-  return `${title} · ${APP_NAME}`;
+
+  const staticTitle = TITLES[path];
+  if (staticTitle) {
+    return `${staticTitle} · ${APP_NAME}`;
+  }
+
+  const dynamicTitle = DYNAMIC_TITLES.find(({ pattern }) =>
+    pattern.test(path),
+  )?.title;
+  return `${dynamicTitle ?? "Page not found"} · ${APP_NAME}`;
 }
