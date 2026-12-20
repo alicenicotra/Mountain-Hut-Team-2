@@ -3,7 +3,7 @@
  * comparisons must not depend on the server machine's timezone.
  */
 import { HUT_TIME_ZONE } from "#src/shared/date-time";
-export { HUT_TIME_ZONE } from "#src/shared/date-time";
+
 export const BOOKING_CUTOFF_MINUTES = 120;
 
 const hutDateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
