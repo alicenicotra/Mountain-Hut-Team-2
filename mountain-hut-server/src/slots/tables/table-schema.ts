@@ -9,7 +9,12 @@ export const MAX_TABLE_SEATS = 20;
 
 export const createTableSchema = z
   .object({
-    code: z.string().trim().min(1).max(20),
+    code: z
+      .string()
+      .trim()
+      .max(20)
+      .toUpperCase()
+      .regex(/^T\d+$/, "Table code must match T followed by digits (e.g. T1)"),
     seats: z.number().int().positive().max(MAX_TABLE_SEATS),
   })
   .strict();

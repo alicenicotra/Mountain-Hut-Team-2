@@ -246,7 +246,7 @@ describe("POST /api/v1/tables", () => {
 
   it("accepts a code of exactly 20 characters", async () => {
     const res = await post("/api/v1/tables", {
-      code: "T".repeat(20),
+      code: "T" + "1".repeat(19),
       seats: 4,
     });
 

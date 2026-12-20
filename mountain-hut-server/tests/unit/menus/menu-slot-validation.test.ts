@@ -255,7 +255,7 @@ describe("MH-182: menu and slot validation fixes", () => {
       payload: { code: "t7", seats: 4 },
     });
     expect(second.statusCode).toBe(409);
-    expect(second.json()).toEqual({ error: "Table code t7 already exists" });
+    expect(second.json()).toEqual({ error: "Table code T7 already exists" });
   });
 });
 

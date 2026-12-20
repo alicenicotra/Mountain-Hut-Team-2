@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomInt } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test'
 
 import {
@@ -189,7 +189,7 @@ test.describe('as an employee', () => {
   })
 
   test('adds a table, which can then be selected, and refuses a duplicate code', async ({ page }) => {
-    const code = `E${randomUUID().slice(0, 8)}`
+    const code = `T${randomInt(1, 100_000)}`
 
     await page.getByLabel('Table code').fill(code)
     await page.getByLabel('Seats', { exact: true }).fill('5')
