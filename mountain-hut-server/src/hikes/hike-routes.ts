@@ -18,6 +18,8 @@ import {
   hikeParamsSchema,
   overdueNotificationReadSchema,
   overdueNotificationSchema,
+  overdueResolutionReadSchema,
+  overdueResolutionSchema,
   registerHikeSchema,
   staffHikeQuerySchema,
 } from "#src/hikes/hike-schema";
@@ -288,6 +290,61 @@ Updates the total party size and replaces the list of additional companions for 
         return reply
           .status(StatusCodes.NOT_FOUND)
           .send({ error: "Overdue notification not found" });
+      }
+      return reply
+        .status(StatusCodes.OK)
+        .send({ id: request.params.id, read: true });
+    },
+  );
+
+  // MH-24: staff-only notices that an overdue hiker returned safely
+  typed.get(
+    "/overdue-notifications/resolved",
+    {
+      preHandler: requireStaff,
+      schema: {
+        tags: ["Hikes"],
+        summary: "List unread resolved overdue hike notifications",
+        description:
+          "Roles: `EMPLOYEE`, `WARDEN`. Returns unread in-app notices for overdue hikes whose hiker has confirmed a safe arrival, newest first.",
+        operationId: "listUnreadOverdueResolutions",
+        response: {
+          [StatusCodes.OK]: z.array(overdueResolutionSchema),
+        },
+      },
+    },
+    async (_request, reply) => {
+      const resolutions = await OverdueNotificationRepository.listUnreadResolved();
+      return reply.status(StatusCodes.OK).send(resolutions);
+    },
+  );
+
+  typed.patch(
+    "/overdue-notifications/resolved/:id/read",
+    {
+      preHandler: requireStaff,
+      schema: {
+        tags: ["Hikes"],
+        summary: "Mark a resolved overdue hike notification as read",
+        description:
+          "Roles: `EMPLOYEE`, `WARDEN`. Marks a safe-return notice as read for all staff.",
+        operationId: "markOverdueResolutionRead",
+        params: hikeParamsSchema,
+        response: {
+          [StatusCodes.OK]: overdueResolutionReadSchema,
+          [StatusCodes.NOT_FOUND]: errorSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const updated =
+        await OverdueNotificationRepository.markResolutionAsRead(
+          request.params.id,
+        );
+      if (!updated) {
+        return reply
+          .status(StatusCodes.NOT_FOUND)
+          .send({ error: "Overdue resolution notification not found" });
       }
       return reply
         .status(StatusCodes.OK)

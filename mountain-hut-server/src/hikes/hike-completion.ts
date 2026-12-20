@@ -1,6 +1,12 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "#src/db/database";
-import { hikesTable, scheduledNotificationsTable } from "#src/db/schema";
+import {
+  hikesTable,
+  overdueNotificationsTable,
+  overdueResolutionsTable,
+  scheduledNotificationsTable,
+} from "#src/db/schema";
+import { sendHikerReturnedEmail } from "#src/notifications/hiker-returned-email";
 
 /**
  * MH-22: a hiker marks their hike as completed.
@@ -37,11 +43,13 @@ export async function completeHike(
   userId: number,
   now: Date = new Date(),
 ): Promise<CompleteHikeResult> {
-  // Together, so that a completed hike never keeps alerts to send
-  const [[updated]] = await db.batch([
+  const completedAt = now.toISOString();
+  // Together, so that a completed hike never keeps alerts to send and,
+  // when an overdue alert was sent, staff get a single "hiker returned" notice
+  const [updatedRows, , insertedResolutions] = await db.batch([
     db
       .update(hikesTable)
-      .set({ completedAt: now.toISOString() })
+      .set({ completedAt })
       .where(and(
         eq(hikesTable.id, hikeId),
         eq(hikesTable.userId, userId),
@@ -65,8 +73,47 @@ export async function completeHike(
             )),
         ),
       )),
+    // MH-24: only a hike that already alerted the staff has an overdue alert
+    db
+      .insert(overdueResolutionsTable)
+      .select(
+        db
+          .select({
+            hikeId: hikesTable.id,
+            resolvedAt: sql<string>`${completedAt}`.as("resolved_at"),
+          })
+          .from(hikesTable)
+          .where(and(
+            eq(hikesTable.id, hikeId),
+            eq(hikesTable.userId, userId),
+            eq(hikesTable.completedAt, completedAt),
+            exists(
+              db
+                .select({ id: overdueNotificationsTable.id })
+                .from(overdueNotificationsTable)
+                .where(eq(overdueNotificationsTable.hikeId, hikeId)),
+            ),
+          )),
+      )
+      .onConflictDoNothing()
+      .returning({ id: overdueResolutionsTable.id }),
   ]);
-  if (updated) return { status: "completed", hike: withOutcome(updated) };
+
+  const updated = updatedRows[0];
+  if (updated) {
+    if (insertedResolutions.length > 0) {
+      // The safe arrival is already saved: a failed email must not undo it
+      try {
+        await sendHikerReturnedEmail(hikeId, completedAt);
+      } catch (error) {
+        console.error(
+          `Failed to send hiker returned email for hike ${hikeId}`,
+          error,
+        );
+      }
+    }
+    return { status: "completed", hike: withOutcome(updated) };
+  }
 
   const [hike] = await db
     .select({ userId: hikesTable.userId })

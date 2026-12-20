@@ -7,7 +7,9 @@ import { AuthContext, type AuthContextValue } from "../../../src/auth/context/au
 import type { User } from "../../../src/auth/types/auth.ts";
 import {
   getOverdueNotifications,
+  getOverdueResolutions,
   markOverdueNotificationRead,
+  markOverdueResolutionRead,
 } from "../../../src/hikes/api/overdue-api.ts";
 import { POLL_INTERVAL_MS } from "../../../src/hikes/alerts/OverdueAlertsProvider.tsx";
 import type { OverdueNotification } from "../../../src/hikes/types/overdue.ts";
@@ -15,11 +17,15 @@ import type { OverdueNotification } from "../../../src/hikes/types/overdue.ts";
 vi.mock("../../../src/hikes/api/overdue-api.ts", () => ({
   getOverdueNotifications: vi.fn(),
   markOverdueNotificationRead: vi.fn(),
+  getOverdueResolutions: vi.fn(),
+  markOverdueResolutionRead: vi.fn(),
 }));
 
 const getAlerts = vi.mocked(getOverdueNotifications);
 const pageButton = vi.fn();
 const markRead = vi.mocked(markOverdueNotificationRead);
+const getResolutions = vi.mocked(getOverdueResolutions);
+const markResolutionRead = vi.mocked(markOverdueResolutionRead);
 
 function alert(
   id: number,
@@ -99,6 +105,8 @@ beforeEach(() => {
   getAlerts.mockReset().mockResolvedValue([]);
   pageButton.mockReset();
   markRead.mockReset().mockImplementation(async (id) => ({ id, read: true }));
+  getResolutions.mockReset().mockResolvedValue([]);
+  markResolutionRead.mockReset().mockImplementation(async (id) => ({ id, read: true }));
 });
 
 afterEach(() => {

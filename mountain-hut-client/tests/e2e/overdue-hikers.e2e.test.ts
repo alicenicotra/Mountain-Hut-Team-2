@@ -201,12 +201,32 @@ test.describe('MH-24: staff are alerted about overdue hikers', () => {
       await expect(banner(staff)).toHaveCount(0)
       await expect(badge(staff)).toHaveCount(0)
 
+      // Staff also get a pop-up confirming that the emergency is solved (MH-24)
+      const solved = staff.getByRole('region', {
+        name: `Emergency solved: ${second} returned safely`,
+      })
+      await expect(solved).toBeVisible()
+      await expect(solved).toContainText(SEEDED[second].destination)
+      const pendingSolved = await staff.request.get(`${ALERTS}/resolved`)
+      expect(pendingSolved.status()).toBe(200)
+      expect(await pendingSolved.json()).toEqual([
+        expect.objectContaining({ hikeId: expect.any(Number) }),
+      ])
+
       // In Active hikes the hike is over and no longer overdue
       await staff.getByRole('link', { name: 'Active hikes' }).click()
       const past = staff.getByRole('region', { name: 'Past' })
       const card = past.getByRole('listitem').filter({ hasText: SEEDED[second].destination })
       await expect(card).toBeVisible()
       await expect(card).not.toContainText('Overdue')
+
+      // Acknowledging it hides it for the whole staff and survives a reload
+      await staff.getByRole('button', { name: 'OK, got it' }).click()
+      await expect(solved).toHaveCount(0)
+      const solvedAfter = await staff.request.get(`${ALERTS}/resolved`)
+      expect(await solvedAfter.json()).toEqual([])
+      await staff.reload()
+      await expect(staff.getByRole('region', { name: /^Emergency solved/ })).toHaveCount(0)
     } finally {
       await staff.context().close()
     }

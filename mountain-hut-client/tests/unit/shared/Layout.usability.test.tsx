@@ -9,6 +9,8 @@ import { pageTitle } from '../../../src/shared/utils/page-title.ts'
 vi.mock('../../../src/hikes/api/overdue-api.ts', () => ({
   getOverdueNotifications: vi.fn().mockResolvedValue([]),
   markOverdueNotificationRead: vi.fn(),
+  getOverdueResolutions: vi.fn().mockResolvedValue([]),
+  markOverdueResolutionRead: vi.fn(),
 }))
 
 const guest: AuthContextValue = {

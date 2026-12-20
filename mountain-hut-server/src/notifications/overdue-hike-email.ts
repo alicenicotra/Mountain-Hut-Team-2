@@ -1,6 +1,13 @@
 function loadDeliveries(notificationId: number) {
-  return db.select().from(scheduledNotificationDeliveriesTable)
-    .where(eq(scheduledNotificationDeliveriesTable.scheduledNotificationId, notificationId));
+  return db
+    .select()
+    .from(scheduledNotificationDeliveriesTable)
+    .where(
+      eq(
+        scheduledNotificationDeliveriesTable.scheduledNotificationId,
+        notificationId,
+      ),
+    );
 }
 import { and, eq } from "drizzle-orm";
 
@@ -16,7 +23,7 @@ import {
   type OverdueNotificationThresholdHours,
 } from "../hikes/overdue-notifications.ts";
 import { emailSender, type EmailSender } from "./sender.ts";
-import { dayFmt, esc, timeFmt } from "./utils.ts";
+import { esc, formatDateTime } from "./utils.ts";
 import { UserRepository } from "../users/user-repository.ts";
 
 export interface OverdueHikeEmailDetails {
@@ -34,11 +41,6 @@ export interface OverdueHikeEmailDetails {
   emergencyContactPhone: string | null;
 }
 
-function formatDateTime(value: string): string {
-  const date = new Date(value);
-  return `${dayFmt.format(date)} at ${timeFmt.format(date)}`;
-}
-
 export function renderOverdueHikeEmail(details: OverdueHikeEmailDetails) {
   const hikerName = [details.hikerName, details.hikerSurname]
     .filter(Boolean)
@@ -48,8 +50,7 @@ export function renderOverdueHikeEmail(details: OverdueHikeEmailDetails) {
   const passagePoints = details.intermediatePoints.join(", ") || "None";
   const hikerEmail = details.hikerEmail ?? "Not provided";
   const hikerPhone = details.hikerPhoneNumber ?? "Not provided";
-  const emergencyContactPhone =
-    details.emergencyContactPhone ?? "Not provided";
+  const emergencyContactPhone = details.emergencyContactPhone ?? "Not provided";
 
   const subject = `Overdue hiker alert for hike #${details.hikeId}`;
   const text = [
@@ -102,7 +103,9 @@ export async function sendOverdueHikeEmail(
   const overdueHours =
     OVERDUE_NOTIFICATION_THRESHOLDS_HOURS[sequenceNumber - 1];
   if (!Number.isInteger(sequenceNumber) || overdueHours === undefined) {
-    throw new RangeError("Notification sequence number must be between 1 and 5");
+    throw new RangeError(
+      "Notification sequence number must be between 1 and 5",
+    );
   }
 
   const [hike] = await db

@@ -349,6 +349,21 @@ export const overdueNotificationsTable = sqliteTable(
   ],
 );
 
+// MH-24: when an overdue hiker confirms safe arrival, staff get a solved notice
+export const overdueResolutionsTable = sqliteTable(
+  "overdue_resolutions",
+  {
+    id: int().primaryKey({ autoIncrement: true }),
+    hikeId: int("hike_id")
+      .notNull()
+      .references(() => hikesTable.id, { onDelete: "cascade" }),
+    resolvedAt: text("resolved_at").notNull(),
+    // One flag for the whole staff
+    read: int({ mode: "boolean" }).notNull().default(false),
+  },
+  (t) => [unique().on(t.hikeId)],
+);
+
 export type ReservationNotificationType = "MODIFIED" | "CANCELLED";
 
 export interface ReservationChangeItem {

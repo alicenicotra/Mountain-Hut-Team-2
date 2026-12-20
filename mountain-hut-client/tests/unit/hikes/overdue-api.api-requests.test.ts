@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getOverdueNotifications,
+  getOverdueResolutions,
   markOverdueNotificationRead,
+  markOverdueResolutionRead,
 } from "../../../src/hikes/api/overdue-api.ts";
 import { groupByHike, hoursLate } from "../../../src/hikes/alerts/group-alerts.ts";
 import { apiFetch } from "../../../src/shared/api/client.ts";
-import type { OverdueNotification } from "../../../src/hikes/types/overdue.ts";
+import type { OverdueNotification, OverdueResolution } from "../../../src/hikes/types/overdue.ts";
 
 vi.mock("../../../src/shared/api/client.ts", () => ({
   apiFetch: vi.fn(),
@@ -44,6 +46,38 @@ describe("MH-205 overdue alerts API client", () => {
 
     expect(await markOverdueNotificationRead(7)).toEqual({ id: 7, read: true });
     expect(apiFetch).toHaveBeenCalledExactlyOnceWith("/hikes/overdue-notifications/7/read", {
+      method: "PATCH",
+      headers: {},
+    });
+  });
+
+  it("reads the unread solved notices from GET /hikes/overdue-notifications/resolved", async () => {
+    const resolutions: OverdueResolution[] = [
+      {
+        id: 4,
+        hikeId: 10,
+        resolvedAt: "2030-06-15T19:30:00.000Z",
+        hike: {
+          id: 10,
+          destination: "Monviso",
+          expectedReturnAt: "2030-06-15T16:00:00.000Z",
+          completedAt: "2030-06-15T19:30:00.000Z",
+          emergencyContactPhone: null,
+          hiker: { name: "Anna", surname: null, phoneNumber: null },
+        },
+      },
+    ];
+    vi.mocked(apiFetch).mockResolvedValueOnce(resolutions);
+
+    expect(await getOverdueResolutions()).toEqual(resolutions);
+    expect(apiFetch).toHaveBeenCalledExactlyOnceWith("/hikes/overdue-notifications/resolved");
+  });
+
+  it("marks a solved notice as read with an empty PATCH", async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce({ id: 4, read: true });
+
+    expect(await markOverdueResolutionRead(4)).toEqual({ id: 4, read: true });
+    expect(apiFetch).toHaveBeenCalledExactlyOnceWith("/hikes/overdue-notifications/resolved/4/read", {
       method: "PATCH",
       headers: {},
     });

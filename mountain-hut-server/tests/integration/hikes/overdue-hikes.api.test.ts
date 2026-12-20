@@ -222,12 +222,23 @@ describe("MH-123: Overdue hikes full lifecycle integration tests (MH-24)", () =>
     ).toEqual([]);
 
     // Hiker confirms safe arrival -> remaining PENDING jobs become CANCELLED
+    // and the wardens get a "hiker returned" email
     const completeRes = await request(
       "PATCH",
       `/api/v1/hikes/${hike.id}/complete`,
       hikerCookie,
     );
     expect(completeRes.statusCode).toBe(200);
+
+    expect(sendSpy).toHaveBeenCalledTimes(2);
+    expect(sendSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        to: "warden@example.com",
+        subject: expect.stringContaining(`Hiker returned safely for hike #${hike.id}`),
+        text: expect.stringContaining("Mario Rossi"),
+        html: expect.stringContaining("The emergency is solved"),
+      }),
+    );
 
     const jobsAfterComplete = await testDb
       .select()
@@ -242,10 +253,49 @@ describe("MH-123: Overdue hikes full lifecycle integration tests (MH-24)", () =>
       "CANCELLED",
     ]);
 
+    // Staff receive one pop-up notice that the emergency is solved
+    const resolvedRes = await request(
+      "GET",
+      "/api/v1/hikes/overdue-notifications/resolved",
+      employeeCookie,
+    );
+    expect(resolvedRes.statusCode).toBe(200);
+    const [resolved] = resolvedRes.json() as Array<{
+      id: number;
+      hikeId: number;
+      resolvedAt: string;
+      hike: { id: number; destination: string; completedAt: string };
+    }>;
+    expect(resolved).toMatchObject({
+      hikeId: hike.id,
+      resolvedAt: expect.any(String),
+      hike: {
+        id: hike.id,
+        destination: "Monviso",
+        completedAt: expect.any(String),
+      },
+    });
+    const resolveMark = await request(
+      "PATCH",
+      `/api/v1/hikes/overdue-notifications/resolved/${resolved.id}/read`,
+      wardenCookie,
+    );
+    expect(resolveMark.statusCode).toBe(200);
+    expect(resolveMark.json()).toEqual({ id: resolved.id, read: true });
+    expect(
+      (
+        await request(
+          "GET",
+          "/api/v1/hikes/overdue-notifications/resolved",
+          employeeCookie,
+        )
+      ).json(),
+    ).toEqual([]);
+
     // Subsequent scheduler ticks after +4h do not send any further emails
     currentNow = new Date(expectedReturnMs + 4 * 3_600_000);
     await scheduler.runOnce();
-    expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect(sendSpy).toHaveBeenCalledTimes(2);
   });
 
   it("coalesces missed due jobs on misfire (only latest fires) and keeps in-app alert when email delivery fails", async () => {
@@ -313,7 +363,13 @@ describe("MH-123: Overdue hikes full lifecycle integration tests (MH-24)", () =>
     expect(storedAlerts).toHaveLength(1);
 
     // Completing the hike hides its unread alert from GET /overdue-notifications
-    await request("PATCH", `/api/v1/hikes/${hike.id}/complete`, hikerCookie);
+    // and sends the returned email after the retried overdue one
+    const completeRes = await request(
+      "PATCH",
+      `/api/v1/hikes/${hike.id}/complete`,
+      hikerCookie,
+    );
+    expect(completeRes.statusCode).toBe(200);
     expect(
       (
         await request(
@@ -323,6 +379,13 @@ describe("MH-123: Overdue hikes full lifecycle integration tests (MH-24)", () =>
         )
       ).json(),
     ).toEqual([]);
+    expect(sendSpy).toHaveBeenCalledTimes(3);
+    expect(sendSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        to: "warden@example.com",
+        subject: `Hiker returned safely for hike #${hike.id}`,
+      }),
+    );
   });
 
   it("enforces staff-only access and 404/400 on overdue notification endpoints", async () => {
@@ -360,6 +423,59 @@ describe("MH-123: Overdue hikes full lifecycle integration tests (MH-24)", () =>
         await request(
           "PATCH",
           "/api/v1/hikes/overdue-notifications/9999/read",
+          employeeCookie,
+        )
+      ).statusCode,
+    ).toBe(404);
+
+    expect(
+      (
+        await request(
+          "GET",
+          "/api/v1/hikes/overdue-notifications/resolved",
+        )
+      ).statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await request(
+          "GET",
+          "/api/v1/hikes/overdue-notifications/resolved",
+          hikerCookie,
+        )
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await request(
+          "GET",
+          "/api/v1/hikes/overdue-notifications/resolved",
+          employeeCookie,
+        )
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await request(
+          "PATCH",
+          "/api/v1/hikes/overdue-notifications/resolved/1/read",
+        )
+      ).statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await request(
+          "PATCH",
+          "/api/v1/hikes/overdue-notifications/resolved/1/read",
+          hikerCookie,
+        )
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await request(
+          "PATCH",
+          "/api/v1/hikes/overdue-notifications/resolved/9999/read",
           employeeCookie,
         )
       ).statusCode,

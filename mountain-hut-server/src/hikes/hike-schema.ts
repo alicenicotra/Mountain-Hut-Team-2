@@ -73,6 +73,29 @@ export const overdueNotificationReadSchema = z.object({
   read: z.literal(true),
 });
 
+export const overdueResolutionSchema = z.object({
+  id: z.number().int(),
+  hikeId: z.number().int(),
+  resolvedAt: z.string(),
+  hike: z.object({
+    id: z.number().int(),
+    destination: z.string(),
+    expectedReturnAt: z.string(),
+    completedAt: z.string(),
+    emergencyContactPhone: z.string().nullable(),
+    hiker: z.object({
+      name: z.string(),
+      surname: z.string().nullable(),
+      phoneNumber: z.string().nullable(),
+    }),
+  }),
+});
+
+export const overdueResolutionReadSchema = z.object({
+  id: z.number().int(),
+  read: z.literal(true),
+});
+
 export const emergencyDetailsSchema = z.object({
   id: z.number().int(),
   destination: z.string(),

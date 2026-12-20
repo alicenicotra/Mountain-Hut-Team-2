@@ -4,6 +4,7 @@ import { db } from "#src/db/database";
 import {
   hikesTable,
   overdueNotificationsTable,
+  overdueResolutionsTable,
   usersTable,
 } from "#src/db/schema";
 
@@ -16,6 +17,24 @@ export interface UnreadOverdueNotification {
     id: number;
     destination: string;
     expectedReturnAt: string;
+    emergencyContactPhone: string | null;
+    hiker: {
+      name: string;
+      surname: string | null;
+      phoneNumber: string | null;
+    };
+  };
+}
+
+export interface UnreadOverdueResolution {
+  id: number;
+  hikeId: number;
+  resolvedAt: string;
+  hike: {
+    id: number;
+    destination: string;
+    expectedReturnAt: string;
+    completedAt: string;
     emergencyContactPhone: string | null;
     hiker: {
       name: string;
@@ -84,6 +103,60 @@ export class OverdueNotificationRepository {
       .set({ read: true })
       .where(eq(overdueNotificationsTable.id, id))
       .returning({ id: overdueNotificationsTable.id });
+
+    return updated.length > 0;
+  }
+
+  /**
+   * Returns unread "hiker returned safely" notices for hikes whose overdue
+   * emergency was solved, newest first.
+   */
+  static async listUnreadResolved(): Promise<UnreadOverdueResolution[]> {
+    const rows = await db
+      .select({
+        id: overdueResolutionsTable.id,
+        hikeId: overdueResolutionsTable.hikeId,
+        resolvedAt: overdueResolutionsTable.resolvedAt,
+        destination: hikesTable.destination,
+        expectedReturnAt: hikesTable.expectedReturnAt,
+        completedAt: hikesTable.completedAt,
+        emergencyContactPhone: hikesTable.emergencyContactPhone,
+        ...hikerContactProjection,
+      })
+      .from(overdueResolutionsTable)
+      .innerJoin(hikesTable, eq(overdueResolutionsTable.hikeId, hikesTable.id))
+      .innerJoin(usersTable, eq(hikesTable.userId, usersTable.id))
+      .where(eq(overdueResolutionsTable.read, false))
+      .orderBy(
+        desc(overdueResolutionsTable.resolvedAt),
+        desc(overdueResolutionsTable.id),
+      );
+
+    return rows.flatMap((row) =>
+      row.completedAt === null
+        ? []
+        : [{
+            id: row.id,
+            hikeId: row.hikeId,
+            resolvedAt: row.resolvedAt,
+            hike: {
+              id: row.hikeId,
+              destination: row.destination,
+              expectedReturnAt: row.expectedReturnAt,
+              completedAt: row.completedAt,
+              emergencyContactPhone: row.emergencyContactPhone,
+              hiker: hikerContact(row),
+            },
+          }],
+    );
+  }
+
+  static async markResolutionAsRead(id: number): Promise<boolean> {
+    const updated = await db
+      .update(overdueResolutionsTable)
+      .set({ read: true })
+      .where(eq(overdueResolutionsTable.id, id))
+      .returning({ id: overdueResolutionsTable.id });
 
     return updated.length > 0;
   }

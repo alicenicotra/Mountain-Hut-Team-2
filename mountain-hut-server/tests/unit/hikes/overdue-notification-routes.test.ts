@@ -283,4 +283,129 @@ describe("MH-204: overdue notifications API", () => {
     });
     expect(listAfter.json()).toEqual([]);
   });
+
+  it("GET /hikes/overdue-notifications/resolved lists unread safe-return notices for completed hikes only", async () => {
+    await testDb.insert(schema.overdueResolutionsTable).values([
+      {
+        id: 1,
+        hikeId: 10, // not completed -> excluded
+        resolvedAt: "2026-12-03T16:00:00.000Z",
+        read: false,
+      },
+      {
+        id: 2,
+        hikeId: 11,
+        resolvedAt: "2026-12-02T13:00:00.000Z",
+        read: false,
+      },
+    ]);
+
+    for (const role of ["EMPLOYEE", "WARDEN"]) {
+      const res = await app.inject({
+        method: "GET",
+        url: "/hikes/overdue-notifications/resolved",
+        headers: { "x-test-role": role },
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual([
+        {
+          id: 2,
+          hikeId: 11,
+          resolvedAt: "2026-12-02T13:00:00.000Z",
+          hike: {
+            id: 11,
+            destination: "Finished Peak",
+            expectedReturnAt: "2026-12-02T10:00:00.000Z",
+            completedAt: "2026-12-02T13:00:00.000Z",
+            emergencyContactPhone: null,
+            hiker: {
+              name: "Mario",
+              surname: "Rossi",
+              phoneNumber: "+393331234567",
+            },
+          },
+        },
+      ]);
+    }
+
+    expect(
+      (
+        await app.inject({
+          method: "GET",
+          url: "/hikes/overdue-notifications/resolved",
+        })
+      ).statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await app.inject({
+          method: "GET",
+          url: "/hikes/overdue-notifications/resolved",
+          headers: { "x-test-role": "HIKER" },
+        })
+      ).statusCode,
+    ).toBe(403);
+  });
+
+  it("PATCH /hikes/overdue-notifications/resolved/:id/read validates auth, id, 404, and marks the notice as read", async () => {
+    await testDb.insert(schema.overdueResolutionsTable).values({
+      id: 9,
+      hikeId: 11,
+      resolvedAt: "2026-12-02T13:00:00.000Z",
+      read: false,
+    });
+
+    expect(
+      (
+        await app.inject({
+          method: "PATCH",
+          url: "/hikes/overdue-notifications/resolved/9/read",
+        })
+      ).statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await app.inject({
+          method: "PATCH",
+          url: "/hikes/overdue-notifications/resolved/9/read",
+          headers: { "x-test-role": "HIKER" },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          method: "PATCH",
+          url: "/hikes/overdue-notifications/resolved/abc/read",
+          headers: { "x-test-role": "EMPLOYEE" },
+        })
+      ).statusCode,
+    ).toBe(400);
+
+    const missing = await app.inject({
+      method: "PATCH",
+      url: "/hikes/overdue-notifications/resolved/999/read",
+      headers: { "x-test-role": "WARDEN" },
+    });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toEqual({
+      error: "Overdue resolution notification not found",
+    });
+
+    const ok = await app.inject({
+      method: "PATCH",
+      url: "/hikes/overdue-notifications/resolved/9/read",
+      headers: { "x-test-role": "EMPLOYEE" },
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toEqual({ id: 9, read: true });
+
+    const listAfter = await app.inject({
+      method: "GET",
+      url: "/hikes/overdue-notifications/resolved",
+      headers: { "x-test-role": "EMPLOYEE" },
+    });
+    expect(listAfter.json()).toEqual([]);
+  });
 });

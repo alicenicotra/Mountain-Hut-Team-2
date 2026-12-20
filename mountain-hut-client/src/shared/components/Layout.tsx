@@ -4,6 +4,7 @@ import Navbar from "./Navbar";
 import { BrandIcon } from "./Logo.tsx";
 import OverdueAlertsProvider from "../../hikes/alerts/OverdueAlertsProvider.tsx";
 import OverdueAlertBanner from "../../hikes/alerts/OverdueAlertBanner.tsx";
+import OverdueResolutionBanner from "../../hikes/alerts/OverdueResolutionBanner.tsx";
 import NotificationToast from "../../booking/notifications/NotificationToast.tsx";
 import { pageTitle } from "../utils/page-title.ts";
 
@@ -35,6 +36,8 @@ export default function Layout() {
         </a>
         <Navbar />
         <OverdueAlertBanner />
+        {/* MH-24: overdue hikers who confirmed a safe return, for staff only */}
+        <OverdueResolutionBanner />
 
         <main
           id="main"
