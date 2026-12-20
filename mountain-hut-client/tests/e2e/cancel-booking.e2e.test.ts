@@ -1,54 +1,20 @@
-import { randomUUID } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
+import {
+  bookTable,
+  registerAndLoginHiker,
+  tomorrowDate,
+} from "../utils.ts";
 
 // These E2E tests require MH-106 (DELETE API) and MH-107 (Delete button).
 // They use the seeded 19:00 slot for tomorrow, but fresh hikers for isolation.
 
-function tomorrowDate(): string {
-  const date = new Date();
-  date.setDate(date.getDate() + 1);
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${mm}-${dd}`;
-}
-
-async function registerAndLoginHiker(page: Page) {
-  const email = `e2e.cancel.${randomUUID()}@example.com`;
-  const password = "Password123!";
-  const phone = `+39333${String(Math.floor(1_000_000 + Math.random() * 9_000_000))}`;
-
-  const registration = await page.request.post("/api/v1/auth/register", {
-    data: {
-      email,
-      password,
-      name: "E2E",
-      surname: "Cancellation",
-      phoneNumber: phone,
-      type: "HIKER",
-    },
-  });
-  expect(registration.status()).toBe(201);
-
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page).toHaveURL(/\/booking$/);
-}
-
 async function createBookingThroughUI(page: Page, date: string) {
   // The seed creates tomorrow's dinner slot, with capacity for a party of two.
-  const day = Number(date.slice(-2));
-  if (day === 1) {
-    await page.getByRole("button", { name: /next month/i }).click();
-  }
-  await page.locator(`[data-day="${date}"] button`).click();
-  await page.getByRole("spinbutton", { name: "Party size" }).fill("2");
-  await page.getByRole("button", { name: /19:00/ }).click();
-  await page.getByRole("button", { name: "Book", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Booking confirmed" }),
-  ).toBeVisible();
+  await bookTable(page, {
+    date: new Date(`${date}T12:00:00`),
+    slot: /19:00/,
+    partySize: 2,
+  });
 
   // Read the real booking identifier; do not assume IDs or seed state.
   const response = await page.request.get("/api/v1/bookings/mine");
@@ -119,16 +85,19 @@ test.describe("MH-08 / MH-110: Cancel a booking E2E", () => {
     await expect(page.getByRole("status")).toHaveText(
       "Your booking has been cancelled.",
     );
-    const history = page
-      .getByRole("heading", { name: "Past & cancelled" })
-      .locator("..");
-    await expect(history.getByText("Cancelled", { exact: true })).toBeVisible();
     await expect(page.getByText("No upcoming bookings.")).toBeVisible();
+    // MH-269: past and cancelled bookings have their own tab
+    await page.getByRole("tab", { name: /^Past/ }).click();
+    const history = page.getByRole("tabpanel", {
+      name: "Past and cancelled bookings",
+    });
+    await expect(history.getByText("Cancelled", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Delete", exact: true }),
     ).toHaveCount(0);
 
     // The cancellation survives a page reload and has changed persisted state.
+    // With no upcoming booking left, the page opens on the Past tab.
     await page.reload();
     await expect(history.getByText("Cancelled", { exact: true })).toBeVisible();
 

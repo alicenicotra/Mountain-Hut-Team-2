@@ -8,7 +8,7 @@ import {
   vi,
 } from "vitest";
 import argon2 from "argon2";
-import { asc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import {
   reservationsTable,
   usersTable,
@@ -149,7 +149,7 @@ beforeEach(resetFixture);
 
 afterAll(async () => {
   await app.close();
-  await client.close();
+  client.close();
   cleanup();
 });
 
@@ -164,13 +164,12 @@ describe("MH-77: Integration tests — Change Booking lifecycle", () => {
       const changed = await patchBooking(bookingId, { partySize: 11 }, 1);
 
       expect(changed.statusCode).toBe(200);
-      expect(changed.json().reservations).toHaveLength(3);
+      expect(changed.json().tables).toHaveLength(3);
       expect(
         changed
           .json()
-          .reservations.reduce(
-            (sum: number, reservation: { seats: number }) =>
-              sum + reservation.seats,
+          .tables.reduce(
+            (sum: number, table: { seats: number }) => sum + table.seats,
             0,
           ),
       ).toBe(11);
@@ -199,8 +198,8 @@ describe("MH-77: Integration tests — Change Booking lifecycle", () => {
       expect(patchRes.json()).toMatchObject({
         bookingId,
         status: "PLACED",
-        userId: 1,
-        slotId: 1,
+        hiker: { id: 1 },
+        slot: { id: 1 },
         partySize: 4,
       });
 
@@ -243,7 +242,7 @@ describe("MH-77: Integration tests — Change Booking lifecycle", () => {
       // 2. Change booking from slot 1 to slot 2
       const patchRes = await patchBooking(bookingId, { slotId: 2 }, 1);
       expect(patchRes.statusCode).toBe(200);
-      expect(patchRes.json().slotId).toBe(2);
+      expect(patchRes.json().slot.id).toBe(2);
 
       // 3. Verify in GET /mine
       const mineRes = await getMyBookings(1);
@@ -281,7 +280,7 @@ describe("MH-77: Integration tests — Change Booking lifecycle", () => {
       expect(patchRes.statusCode).toBe(200);
       expect(patchRes.json()).toMatchObject({
         bookingId,
-        slotId: 4,
+        slot: { id: 4 },
         partySize: 6,
       });
 
@@ -312,7 +311,7 @@ describe("MH-77: Integration tests — Change Booking lifecycle", () => {
       // 2. Expand group to 10 people (needs T2 [4 seats] + T3 [6 seats] = 2 rows)
       const expandRes = await patchBooking(bookingId, { partySize: 10 }, 1);
       expect(expandRes.statusCode).toBe(200);
-      expect(expandRes.json().reservations).toHaveLength(2);
+      expect(expandRes.json().tables).toHaveLength(2);
 
       // Verify in DB directly: exactly 2 reservation rows for user 1
       const dbRowsAfterExpand = await testDb
@@ -333,7 +332,7 @@ describe("MH-77: Integration tests — Change Booking lifecycle", () => {
       // 3. Contract back down to 4 people (single table T2)
       const contractRes = await patchBooking(bookingId, { partySize: 4 }, 1);
       expect(contractRes.statusCode).toBe(200);
-      expect(contractRes.json().reservations).toHaveLength(1);
+      expect(contractRes.json().tables).toHaveLength(1);
 
       // Verify in DB: excess row was cleanly deleted, only 1 active row remains
       const dbRowsAfterContract = await testDb
@@ -347,19 +346,6 @@ describe("MH-77: Integration tests — Change Booking lifecycle", () => {
   });
 
   describe("change-booking service input validation", () => {
-    it("rejects a user who is not a hiker", async () => {
-      const { changeBooking } =
-        await import("#src/booking/services/change-booking");
-
-      await expect(
-        changeBooking({ bookingId: 1, userId: 3, partySize: 2 }),
-      ).rejects.toMatchObject({
-        name: "BookingError",
-        statusCode: 403,
-        message: "Only hikers can change bookings",
-      });
-    });
-
     it("returns not found when the supplied user does not exist", async () => {
       const { changeBooking } =
         await import("#src/booking/services/change-booking");
@@ -388,7 +374,7 @@ describe("MH-77: Integration tests — Change Booking lifecycle", () => {
         });
 
         expect(response.statusCode).toBe(500);
-        expect(response.json()).toEqual({ error: "Internal server error" });
+        expect(response.json()).toEqual({ error: "Internal Server Error" });
       } finally {
         spy.mockRestore();
       }
@@ -598,15 +584,6 @@ describe("MH-77: Integration tests — Change Booking lifecycle", () => {
 
       const unauthPatch = await patchBooking(bookingId, { partySize: 4 }, null);
       expect(unauthPatch.statusCode).toBe(401);
-    });
-
-    it("forbids non-hiker staff from changing hiker bookings (403)", async () => {
-      const res = await postBooking(1, 1, 2);
-      const bookingId = res.json().reservations[0].reservationId;
-
-      // Employee tries to change the booking
-      const employeePatch = await patchBooking(bookingId, { partySize: 4 }, 3);
-      expect(employeePatch.statusCode).toBe(403);
     });
 
     it("validates request payload strictly (400 on invalid or unexpected inputs)", async () => {

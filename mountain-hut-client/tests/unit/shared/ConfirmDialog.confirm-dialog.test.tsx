@@ -136,3 +136,61 @@ describe('ConfirmDialog (MH-180)', () => {
     expect(opener).toHaveFocus()
   })
 })
+
+// Story MH-15: extra fields between the message and the buttons, e.g. a reason
+describe('ConfirmDialog with extra fields', () => {
+  function renderWithField() {
+    render(
+      <ConfirmDialog
+        open
+        title="Cancel reservation #12?"
+        message="The seats become free."
+        confirmLabel="Yes, cancel"
+        cancelLabel="Keep it"
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      >
+        <label>
+          Reason
+          <textarea />
+        </label>
+      </ConfirmDialog>,
+    )
+    return userEvent.setup()
+  }
+
+  it('shows the fields and still gives the focus to the cancel button', () => {
+    renderWithField()
+
+    expect(screen.getByRole('alertdialog')).toContainElement(screen.getByLabelText('Reason'))
+    expect(screen.getByRole('button', { name: 'Keep it' })).toHaveFocus()
+  })
+
+  it('moves Tab through the fields and the buttons, and back to the first field', async () => {
+    const user = renderWithField()
+    const reason = screen.getByLabelText('Reason')
+    const cancel = screen.getByRole('button', { name: 'Keep it' })
+    const confirm = screen.getByRole('button', { name: 'Yes, cancel' })
+
+    await user.tab()
+    expect(confirm).toHaveFocus()
+    await user.tab()
+    expect(reason).toHaveFocus()
+    await user.tab()
+    expect(cancel).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(reason).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(confirm).toHaveFocus()
+  })
+
+  it('lets the user type in a field without closing or confirming', async () => {
+    const user = renderWithField()
+
+    await user.click(screen.getByLabelText('Reason'))
+    await user.keyboard('Storm{Enter}coming')
+
+    expect(screen.getByLabelText('Reason')).toHaveValue('Storm\ncoming')
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+  })
+})

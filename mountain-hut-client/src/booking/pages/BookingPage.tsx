@@ -4,17 +4,24 @@ import { DayPicker } from "react-day-picker";
 import "react-day-picker/style.css";
 import { getAvailability } from "../api/availability-api.ts";
 import { createBooking } from "../api/bookings-api.ts";
+import { getTables } from "../../slots/api/slots-api.ts";
 import { ApiError } from "../../shared/api/client.ts";
 import { useAuth } from "../../auth/hooks/useAuth.ts";
 import AuthShell from "../../shared/components/AuthShell.tsx";
 import Icon, { type IconName } from "../../shared/components/Icon.tsx";
 import RequirementsFields from "../components/RequirementsFields.tsx";
+import FullSlotsPicker from "../components/FullSlotsPicker.tsx";
+import WaitingListSummary from "../components/WaitingListSummary.tsx";
+import WaitingListJoined, { type JoinedRequest } from "../components/WaitingListJoined.tsx";
+import { joinWaitingList } from "../api/waiting-list-api.ts";
+import { couldEverFit } from "../rules/waiting-list-rules.ts";
 import {
   clearBookingDraft,
   loadBookingDraft,
   saveBookingDraft,
 } from "../storage/booking-draft.ts";
 import type { Allocation, SlotAvailability } from "../types/availability.ts";
+import type { Table } from "../../slots/types/slot.ts";
 import {
   BOOKING_DEADLINE_MS,
   MAX_PARTY_SIZE,
@@ -64,7 +71,15 @@ function bookingErrorMessage(err: unknown): string {
 interface LoadedAvailability {
   key: string;
   slots: SlotAvailability[];
+  tables: Table[]; // of the hut, only when a slot is full
   error: string | null;
+}
+
+async function loadSlots(date: string, partySize: number) {
+  const { slots } = await getAvailability(date, partySize);
+  // MH-269: the seats of the tables tell a full slot from one too small for the party
+  const tables = slots.some((s) => !s.available) ? await getTables().catch((): Table[] => []) : [];
+  return { slots, tables };
 }
 
 function SectionLabel({
@@ -156,6 +171,7 @@ export default function BookingPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<BookingResult | null>(null);
+  const [joined, setJoined] = useState<JoinedRequest | null>(null); // MH-269
 
   // The link from the meals page is used once: a reload must not undo a later choice
   useEffect(() => {
@@ -191,14 +207,14 @@ export default function BookingPage() {
     const requestKey = `${date}|${partySize}`;
     let ignore = false;
 
-    getAvailability(date, partySize)
+    loadSlots(date, partySize)
       .then((data) => {
         if (!ignore)
-          setLoaded({ key: requestKey, slots: data.slots, error: null });
+          setLoaded({ key: requestKey, ...data, error: null });
       })
       .catch((err: Error) => {
         if (!ignore)
-          setLoaded({ key: requestKey, slots: [], error: err.message });
+          setLoaded({ key: requestKey, slots: [], tables: [], error: err.message });
       });
 
     return () => {
@@ -215,6 +231,12 @@ export default function BookingPage() {
     (s) => s.available && !isTooLate(date, s.from),
   );
   const selectedSlot = bookableSlots.find((s) => String(s.slotId) === slotId);
+  // MH-269: slots with no room left for this party, but with enough seats in total (a slot without tables has none).
+  // Same 2-hour deadline as a booking: an offer must still be acceptable before the meal
+  const fullSlots = slots.filter(
+    (s) => !s.available && couldEverFit(s, partySize, current?.tables ?? []) && !isTooLate(date, s.from),
+  );
+  const selectedFullSlot = fullSlots.find((s) => String(s.slotId) === slotId);
 
   function handleDateChange(d: Date | undefined) {
     setDate(d ? toDateString(d) : "");
@@ -229,6 +251,7 @@ export default function BookingPage() {
   function startNewBooking() {
     clearBookingDraft();
     setResult(null);
+    setJoined(null);
     setDate("");
     setPartySize(2);
     setSlotId("");
@@ -249,10 +272,22 @@ export default function BookingPage() {
 
     setFormError(null);
     setSubmitting(true);
+    const extras = { description: hasRequirements ? description : undefined };
     try {
-      const res = await createBooking(Number(slotId), partySize, {
-        description: hasRequirements ? description : undefined,
-      });
+      if (selectedFullSlot) {
+        await joinWaitingList(Number(slotId), partySize, extras);
+        clearBookingDraft();
+        // the confirmation shows what the hiker chose
+        setJoined({
+          date,
+          from: selectedFullSlot.from,
+          to: selectedFullSlot.to,
+          partySize,
+          description: extras.description?.trim() || null,
+        });
+        return;
+      }
+      const res = await createBooking(Number(slotId), partySize, extras);
       clearBookingDraft();
       setResult(res);
     } catch (err) {
@@ -260,6 +295,10 @@ export default function BookingPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (joined) {
+    return <WaitingListJoined request={joined} onNewSearch={startNewBooking} />;
   }
 
   // ---- Confirmation view ----
@@ -515,7 +554,8 @@ export default function BookingPage() {
               validParty &&
               !slotsLoading &&
               !slotsError &&
-              bookableSlots.length === 0 && (
+              bookableSlots.length === 0 &&
+              fullSlots.length === 0 && (
                 <div className={emptyBox}>
                   <Icon name="clock" className="w-8 h-8 text-stone-400" />
                   <p>No available slots for this date and party size.</p>
@@ -561,6 +601,16 @@ export default function BookingPage() {
                 })}
               </div>
             )}
+
+            {!slotsLoading && !slotsError && (
+              <FullSlotsPicker
+                slots={fullSlots}
+                partySize={partySize}
+                selectedId={slotId}
+                hasBookable={bookableSlots.length > 0}
+                onSelect={setSlotId}
+              />
+            )}
           </div>
 
           {/* MH-05: checkbox to reveal free-text allergies/intolerances/notes */}
@@ -594,6 +644,10 @@ export default function BookingPage() {
                     )}
                 </div>
               </div>
+            )}
+
+            {selectedFullSlot && (
+              <WaitingListSummary date={date} slot={selectedFullSlot} partySize={partySize} />
             )}
 
             {formError && (
@@ -631,7 +685,9 @@ export default function BookingPage() {
                 disabled={submitting || authLoading}
                 className={largePrimaryButton}
               >
-                {submitting ? "Booking…" : "Book"}
+                {selectedFullSlot
+                  ? submitting ? "Joining…" : "Join waiting list"
+                  : submitting ? "Booking…" : "Book"}
               </button>
             )}
           </div>

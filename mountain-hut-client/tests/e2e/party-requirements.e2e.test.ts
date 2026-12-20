@@ -1,41 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
+import { registerAndLoginHiker, toDateString } from '../utils.ts'
 
 // Serial mode so tests don't compete for time slot table capacity
 test.describe.configure({ mode: 'serial' })
-
-function toDateString(d: Date): string {
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mm}-${dd}`
-}
-
-async function registerAndLoginHiker(page: Page) {
-  const id = Date.now() + Math.floor(Math.random() * 1000)
-  const email = `hiker.requirements.${id}@example.com`
-  const password = 'Password123!'
-
-  const res = await page.request.post('/api/v1/auth/register', {
-    data: {
-      email,
-      password,
-      name: 'Allergy',
-      surname: 'Tester',
-      phoneNumber: `+39333${String(id).slice(-7)}`,
-      type: 'HIKER',
-    },
-  })
-  expect(res.status()).toBe(201)
-
-  await page.goto('/login')
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
-  await page.getByRole('button', { name: 'Log in' }).click()
-
-  await expect(page).toHaveURL(/\/booking/)
-  await expect(page.getByRole('heading', { name: 'Book a table' })).toBeVisible()
-
-  return { email, password }
-}
 
 async function pickDate(page: Page, offsetDays: number = 1) {
   const now = new Date()

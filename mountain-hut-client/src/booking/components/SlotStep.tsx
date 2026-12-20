@@ -2,7 +2,8 @@ import DayBar from "../../shared/components/DayBar.tsx";
 import Step from "../../shared/components/Step.tsx";
 import Icon from "../../shared/components/Icon.tsx";
 import { inputBase } from "../../shared/styles.ts";
-import { slotHasStarted, isEvening } from "../../shared/utils/date.ts";
+import { isEvening } from "../../shared/utils/date.ts";
+import { slotHasStarted } from "../rules/booking-rules.ts";
 import type { LoadedAvailability } from "../hooks/useAvailability.ts";
 import type { SlotAvailability } from "../types/availability.ts";
 import { MAX_PARTY_SIZE } from "../types/booking.ts";
@@ -20,6 +21,8 @@ interface SlotStepProps {
   onDateChange: (value: string) => void;
   onPartySizeChange: (value: string) => void;
   onSelectSlot: (slotId: number) => void;
+  // false when the page around the flow already has the day bar
+  showDayBar?: boolean;
 }
 
 export default function SlotStep({
@@ -32,6 +35,7 @@ export default function SlotStep({
   onDateChange,
   onPartySizeChange,
   onSelectSlot,
+  showDayBar = true,
 }: SlotStepProps) {
   const slots = current?.slots ?? [];
   const started = (slot: SlotAvailability) => slotHasStarted(date, slot.from);
@@ -40,7 +44,7 @@ export default function SlotStep({
 
   return (
     <Step number={1} title="When and how many">
-      <DayBar date={date} onChange={onDateChange} />
+      {showDayBar && <DayBar date={date} onChange={onDateChange} />}
 
       <label className="flex flex-col text-sm font-medium text-stone-700 w-36">
         <span className="flex items-center gap-1.5">

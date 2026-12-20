@@ -1,5 +1,7 @@
 import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test'
+
 import { clickNavMenuItem } from './navbar.ts'
+import { apiLogIn, EMPLOYEE, logIn, WARDEN } from '../utils.ts'
 
 // MH-122: E2E tests of story MH-24 (identify overdue hikers).
 //
@@ -12,8 +14,6 @@ import { clickNavMenuItem } from './navbar.ts'
 // in order and are not retried: a retry would start from the changed state.
 test.describe.configure({ mode: 'serial', retries: 0 })
 
-const EMPLOYEE = { email: 'test.employee@example.com', password: 'Password123!' }
-const WARDEN = { email: 'warden@example.com', password: 'warden' }
 const SEEDED = {
   'Mario Rossi': { email: 'mario.rossi@example.com', password: 'mariorossi', destination: 'Rifugio del Monviso' },
   'Giulia Verdi': { email: 'giulia.verdi@example.com', password: 'giuliaverdi', destination: 'Rifugio Quintino Sella' },
@@ -36,19 +36,6 @@ interface Alert {
 
 const fullName = (alert: Alert) => `${alert.hike.hiker.name} ${alert.hike.hiker.surname}`
 
-async function apiLogIn(request: APIRequestContext, user: { email: string; password: string }) {
-  const res = await request.post('/api/v1/auth/login', { data: user })
-  expect(res.status()).toBe(200)
-}
-
-async function logIn(page: Page, user: { email: string; password: string }) {
-  await page.goto('/login')
-  await page.getByLabel('Email').fill(user.email)
-  await page.getByLabel('Password').fill(user.password)
-  await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page).not.toHaveURL(/\/login/)
-}
-
 async function unreadAlerts(request: APIRequestContext): Promise<Alert[]> {
   const res = await request.get(ALERTS)
   expect(res.status()).toBe(200)
@@ -64,7 +51,7 @@ const badge = (page: Page) => page.getByRole('button', { name: /^\d+ overdue hik
 async function newStaffPage(browser: Browser, user: { email: string; password: string }) {
   const context = await browser.newContext()
   const page = await context.newPage()
-  await logIn(page, user)
+  await logIn(page, user.email, user.password)
   return page
 }
 
@@ -132,7 +119,7 @@ test.describe('MH-24: staff are alerted about overdue hikers', () => {
   })
 
   test('a staff member sees a banner that does not block the page', async ({ page }) => {
-    await logIn(page, EMPLOYEE)
+    await logIn(page, EMPLOYEE.email, EMPLOYEE.password)
 
     await expect(badge(page)).toHaveAccessibleName('2 overdue hikers')
     await expect(banner(page)).toBeVisible()
@@ -149,7 +136,7 @@ test.describe('MH-24: staff are alerted about overdue hikers', () => {
   })
 
   test('Active hikes marks both hikers as overdue', async ({ page }) => {
-    await logIn(page, EMPLOYEE)
+    await logIn(page, EMPLOYEE.email, EMPLOYEE.password)
     await page.getByRole('link', { name: 'Active hikes' }).click()
 
     const onHikeNow = page.getByRole('region', { name: 'On a hike now' })
@@ -160,7 +147,7 @@ test.describe('MH-24: staff are alerted about overdue hikers', () => {
   })
 
   test("'Remind me later' shows the next hiker, and the badge brings it back", async ({ page }) => {
-    await logIn(page, EMPLOYEE)
+    await logIn(page, EMPLOYEE.email, EMPLOYEE.password)
     await expect(banner(page)).toHaveAccessibleName(`${first} is overdue`)
 
     await page.getByRole('button', { name: 'Remind me later' }).click()
@@ -174,7 +161,7 @@ test.describe('MH-24: staff are alerted about overdue hikers', () => {
   })
 
   test("'OK, I'm on it' hides the alert for the whole staff", async ({ page, browser }) => {
-    await logIn(page, EMPLOYEE)
+    await logIn(page, EMPLOYEE.email, EMPLOYEE.password)
     await expect(banner(page)).toHaveAccessibleName(`${first} is overdue`)
 
     await page.getByRole('button', { name: "OK, I'm on it" }).click()
@@ -198,7 +185,7 @@ test.describe('MH-24: staff are alerted about overdue hikers', () => {
 
   test('the safe arrival of the hiker ends the alerts', async ({ page, browser }) => {
     // The hiker confirms the arrival from My hikes (MH-22)
-    await logIn(page, SEEDED[second])
+    await logIn(page, SEEDED[second].email, SEEDED[second].password)
     await page.goto('/my-hikes')
     const inProgress = page.getByRole('tabpanel', { name: 'Hikes in progress' })
     await inProgress
@@ -226,7 +213,7 @@ test.describe('MH-24: staff are alerted about overdue hikers', () => {
   })
 
   test('hikers never see the staff alerts', async ({ page }) => {
-    await logIn(page, SEEDED[first])
+    await logIn(page, SEEDED[first].email, SEEDED[first].password)
     await expect(page).toHaveURL(/\/booking/)
     await expect(banner(page)).toHaveCount(0)
     await expect(badge(page)).toHaveCount(0)
