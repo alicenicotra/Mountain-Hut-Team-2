@@ -90,6 +90,7 @@ Returns the total party size and the list of additional companions registered fo
 Updates the total party size and replaces the list of additional companions for a hike owned by the authenticated hiker.
 
 - Accepts up to partySize - 1 additional members (with required name and optional surname and phone number), or an empty list to reset to a solo hike.
+- The party can be changed until the hike starts. Returns 409 once it has started or after it was completed or cancelled.
 - Returns 404 if the hike does not exist or belongs to another hiker.
 `,
         params: hikeIdParamsSchema,
@@ -97,19 +98,24 @@ Updates the total party size and replaces the list of additional companions for 
       },
     },
     async (request, reply) => {
-      const party = await replaceHikeParty(
+      const result = await replaceHikeParty(
         request.params.id,
         request.user!.id,
         request.body,
       );
 
-      if (!party) {
-        return reply
-          .status(StatusCodes.NOT_FOUND)
-          .send({ error: "Hike not found" });
+      switch (result.status) {
+        case "not-found":
+          return reply
+            .status(StatusCodes.NOT_FOUND)
+            .send({ error: "Hike not found" });
+        case "closed":
+          return reply
+            .status(StatusCodes.CONFLICT)
+            .send({ error: "The party can no longer be changed for this hike" });
+        case "replaced":
+          return reply.status(StatusCodes.OK).send(result.party);
       }
-
-      return reply.status(StatusCodes.OK).send(party);
     },
   );
 

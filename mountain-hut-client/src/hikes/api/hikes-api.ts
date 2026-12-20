@@ -1,5 +1,5 @@
 import { apiFetch } from "../../shared/api/client.ts";
-import type { EmergencyDetails, Hike, HikeParty, RegisterHikeRequest, StaffHike } from "../types/hike.ts";
+import type { EmergencyDetails, Hike, HikeParty, HikePartyRequest, RegisterHikeRequest, StaffHike } from "../types/hike.ts";
 
 export function registerHike(data: RegisterHikeRequest): Promise<Hike> {
   return apiFetch<Hike>("/hikes", {
@@ -15,6 +15,14 @@ export function getMyHikes(): Promise<Hike[]> {
 // MH-217: the party of a hike (the hiker's own, or any hike for staff)
 export function getHikeParty(hikeId: number): Promise<HikeParty> {
   return apiFetch<HikeParty>(`/hikes/${hikeId}/party-members`);
+}
+
+// MH-23: change the party until the hike starts
+export function updateHikeParty(hikeId: number, party: HikePartyRequest): Promise<HikeParty> {
+  return apiFetch<HikeParty>(`/hikes/${hikeId}/party-members`, {
+    method: "PUT",
+    body: JSON.stringify(party),
+  });
 }
 
 export interface StaffHikeFilters {

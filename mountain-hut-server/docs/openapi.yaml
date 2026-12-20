@@ -817,7 +817,7 @@ paths:
     put:
       tags: [Hikes]
       summary: Replace party members for my hike
-      description: 'HIKER only. Replaces the complete list; partySize includes the leader.'
+      description: 'HIKER only. Replaces the complete list; partySize includes the leader. Allowed only until the hike starts, and while it is neither completed nor cancelled.'
       operationId: replaceHikeParty
       security:
         - sessionCookie: []
@@ -842,6 +842,12 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           description: Hike missing or not owned by the hiker
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The hike has already started, or was completed or cancelled; the party can no longer be changed
           content:
             application/json:
               schema:

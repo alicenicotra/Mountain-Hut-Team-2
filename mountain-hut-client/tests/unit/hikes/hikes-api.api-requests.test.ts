@@ -7,6 +7,7 @@ import {
   getRegisteredHikes,
   completeHike,
   getHikeEmergencyDetails,
+  updateHikeParty,
 } from "../../../src/hikes/api/hikes-api.ts";
 import { apiFetch } from "../../../src/shared/api/client.ts";
 
@@ -91,6 +92,21 @@ describe("MH-140 hikes API client", () => {
 
     expect(await getHikeParty(7)).toEqual(party);
     expect(apiFetch).toHaveBeenCalledWith("/hikes/7/party-members");
+  });
+
+  it("updates the party of a hike with PUT /hikes/:id/party-members (MH-23)", async () => {
+    const party = {
+      partySize: 2,
+      members: [{ id: 1, hikeId: 7, name: "Anna", surname: null, phoneNumber: null }],
+    };
+    vi.mocked(apiFetch).mockResolvedValueOnce(party);
+    const request = { partySize: 2, members: [{ name: "Anna" }] };
+
+    expect(await updateHikeParty(7, request)).toEqual(party);
+    expect(apiFetch).toHaveBeenCalledWith("/hikes/7/party-members", {
+      method: "PUT",
+      body: JSON.stringify(request),
+    });
   });
 
   it("completes or cancels a hike without sending a JSON body", async () => {

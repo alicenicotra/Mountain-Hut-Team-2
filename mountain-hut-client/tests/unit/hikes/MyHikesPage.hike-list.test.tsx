@@ -2,12 +2,18 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import MyHikesPage from "../../../src/hikes/pages/MyHikesPage.tsx";
-import { completeHike, getHikeParty, getMyHikes } from "../../../src/hikes/api/hikes-api.ts";
+import {
+  completeHike,
+  getHikeParty,
+  getMyHikes,
+  updateHikeParty,
+} from "../../../src/hikes/api/hikes-api.ts";
 import type { Hike, PartyMember } from "../../../src/hikes/types/hike.ts";
 
 vi.mock("../../../src/hikes/api/hikes-api.ts", () => ({
   getMyHikes: vi.fn(),
   getHikeParty: vi.fn(),
+  updateHikeParty: vi.fn(),
   completeHike: vi.fn(),
 }));
 
@@ -413,5 +419,165 @@ describe("MyHikesPage party (MH-217)", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("tabpanel", { name: "Upcoming hikes" })).toBeInTheDocument();
     expect(screen.queryByText(/companions named/)).not.toBeInTheDocument();
+  });
+});
+
+describe("MyHikesPage edit party (MH-23)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("offers Edit party only while the hike has not started", async () => {
+    vi.mocked(getMyHikes).mockResolvedValue([
+      hike(2, -1 * HOUR, 4 * HOUR),
+      hike(1, 2 * DAY, 5 * HOUR),
+    ]);
+
+    renderPage();
+
+    // Opens on the ongoing hike, which can no longer be changed
+    const ongoing = within(await screen.findByRole("tabpanel", { name: "Hikes in progress" }));
+    expect(ongoing.queryByRole("button", { name: "Edit party" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Upcoming/i }));
+    const upcoming = within(screen.getByRole("tabpanel", { name: "Upcoming hikes" }));
+    expect(upcoming.getByRole("button", { name: "Edit party" })).toBeInTheDocument();
+  });
+
+  it("does not offer Edit party on past hikes", async () => {
+    vi.mocked(getMyHikes).mockResolvedValue([
+      hike(1, -2 * DAY, 5 * HOUR, {
+        completedAt: new Date(Date.now() - DAY).toISOString(),
+        outcome: "COMPLETED",
+      }),
+    ]);
+
+    renderPage();
+
+    const past = within(await screen.findByRole("tabpanel", { name: "Past hikes" }));
+    expect(past.queryByRole("button", { name: "Edit party" })).not.toBeInTheDocument();
+  });
+
+  it("loads the saved party, saves changes, and shows the new party", async () => {
+    const upcomingHike = hike(5, 2 * DAY, 5 * HOUR, {
+      destination: "Monte Rosa",
+      partySize: 2,
+    });
+    vi.mocked(getMyHikes).mockResolvedValue([upcomingHike]);
+
+    let currentParty = {
+      partySize: 2,
+      members: [
+        member(10, "Anna", { hikeId: 5, surname: "Rossi", phoneNumber: "+39 333 1" }),
+      ],
+    };
+    vi.mocked(getHikeParty).mockImplementation(async () => currentParty);
+    vi.mocked(updateHikeParty).mockImplementation(async (_hikeId, request) => {
+      currentParty = {
+        partySize: request.partySize,
+        members: request.members.map((item, index) => ({
+          id: index + 1,
+          hikeId: 5,
+          name: item.name,
+          surname: item.surname ?? null,
+          phoneNumber: item.phoneNumber ?? null,
+        })),
+      };
+      return currentParty;
+    });
+
+    renderPage();
+
+    const upcoming = within(await screen.findByRole("tabpanel", { name: "Upcoming hikes" }));
+    fireEvent.click(upcoming.getByRole("button", { name: "Edit party" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Edit party" });
+    const member1 = await within(dialog).findByRole("group", { name: "Member 1" });
+    expect(within(member1).getByLabelText("Name", { exact: true })).toHaveValue("Anna");
+    expect(within(member1).getByLabelText("Surname (optional)")).toHaveValue("Rossi");
+    expect(within(member1).getByLabelText("Phone (optional)")).toHaveValue("+39 333 1");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Increase party size" }));
+    fireEvent.change(within(member1).getByLabelText("Surname (optional)"), {
+      target: { value: "Bianchi" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add member" }));
+    const member2 = within(dialog).getByRole("group", { name: "Member 2" });
+    fireEvent.change(within(member2).getByLabelText("Name", { exact: true }), {
+      target: { value: "Luca" },
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save party" }));
+
+    await waitFor(() => {
+      expect(updateHikeParty).toHaveBeenCalledWith(5, {
+        partySize: 3,
+        members: [
+          { name: "Anna", surname: "Bianchi", phoneNumber: "+39 333 1" },
+          { name: "Luca" },
+        ],
+      });
+    });
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      'Party updated for "Monte Rosa".',
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText("Party of 3")).toBeInTheDocument();
+    expect(await screen.findByText("Anna Bianchi")).toBeInTheDocument();
+    expect(screen.getByText("Luca")).toBeInTheDocument();
+  });
+
+  it("validates the party before saving and keeps the dialog open", async () => {
+    vi.mocked(getMyHikes).mockResolvedValue([hike(6, 2 * DAY, 5 * HOUR, { partySize: 2 })]);
+    vi.mocked(getHikeParty).mockResolvedValue({
+      partySize: 2,
+      members: [member(10, "Anna", { hikeId: 6 })],
+    });
+
+    renderPage();
+
+    const upcoming = within(await screen.findByRole("tabpanel", { name: "Upcoming hikes" }));
+    fireEvent.click(upcoming.getByRole("button", { name: "Edit party" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit party" });
+    const member1 = await within(dialog).findByRole("group", { name: "Member 1" });
+    fireEvent.change(within(member1).getByLabelText("Name", { exact: true }), {
+      target: { value: "  " },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save party" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Enter a name or remove member 1.",
+    );
+    expect(updateHikeParty).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Edit party" })).toBeInTheDocument();
+  });
+
+  it("shows the server message when the party can no longer be changed", async () => {
+    vi.mocked(getMyHikes).mockResolvedValue([hike(7, 2 * DAY, 5 * HOUR, { partySize: 2 })]);
+    vi.mocked(getHikeParty).mockResolvedValue({
+      partySize: 2,
+      members: [member(10, "Anna", { hikeId: 7 })],
+    });
+    vi.mocked(updateHikeParty).mockRejectedValue(
+      new Error("The party can no longer be changed for this hike"),
+    );
+
+    renderPage();
+
+    const upcoming = within(await screen.findByRole("tabpanel", { name: "Upcoming hikes" }));
+    fireEvent.click(upcoming.getByRole("button", { name: "Edit party" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit party" });
+    await within(dialog).findByRole("group", { name: "Member 1" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save party" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The party can no longer be changed for this hike",
+    );
+    expect(updateHikeParty).toHaveBeenCalledWith(7, {
+      partySize: 2,
+      members: [{ name: "Anna" }],
+    });
+    expect(screen.getByRole("dialog", { name: "Edit party" })).toBeInTheDocument();
   });
 });

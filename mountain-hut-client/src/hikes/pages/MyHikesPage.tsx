@@ -4,9 +4,10 @@ import AuthShell from "../../shared/components/AuthShell.tsx";
 import ConfirmDialog from "../../shared/components/ConfirmDialog.tsx";
 import Icon, { type IconName } from "../../shared/components/Icon.tsx";
 import { completeHike, getMyHikes } from "../api/hikes-api.ts";
+import EditPartyDialog from "../components/EditPartyDialog.tsx";
 import { useHikeParties } from "../hooks/useHikeParties.ts";
 import { namedCompanionsLabel, partySizeLabel } from "../utils/hike-party.ts";
-import type { Hike, PartyMember } from "../types/hike.ts";
+import type { Hike, HikeParty, PartyMember } from "../types/hike.ts";
 import {
   formatDuration,
   formatHikeRange,
@@ -35,22 +36,39 @@ interface LoadedHikes {
   error: string | null;
 }
 
-function PartyDetails({ partySize, members }: { partySize: number; members?: PartyMember[] }) {
+function PartyDetails({
+  partySize,
+  members,
+  onEdit,
+}: {
+  partySize: number;
+  members?: PartyMember[];
+  onEdit?: () => void;
+}) {
   const companions = partySize - 1;
   return (
     <div className="flex items-start gap-2 text-base text-stone-700">
       <Icon name="users" className="w-5 h-5 mt-0.5 text-stone-400" />
       <div className="min-w-0 space-y-2">
-        <p>
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="font-semibold text-stone-800">
             {partySizeLabel(partySize, "Just you")}
           </span>
           {/* Shown once the members have loaded */}
           {companions > 0 && members && (
             <span className="text-stone-500">
-              {" · "}
               {namedCompanionsLabel(partySize, members.length)}
             </span>
+          )}
+          {onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-sm font-semibold text-stone-700 transition-colors hover:border-green-600 hover:text-green-700 cursor-pointer"
+            >
+              <Icon name="pencil" className="w-4 h-4" />
+              Edit party
+            </button>
           )}
         </p>
         {members && members.length > 0 && (
@@ -86,12 +104,14 @@ function HikeCard({
   members,
   onComplete,
   onCancelRequest,
+  onEditParty,
 }: {
   hike: ListedHike;
   index: number;
   members?: PartyMember[];
   onComplete?: (updatedHike: Hike) => void;
   onCancelRequest: (hike: ListedHike, confirm: () => void) => void;
+  onEditParty?: () => void;
 }) {
   const durationMs = Date.parse(hike.expectedReturnAt) - Date.parse(hike.departureAt);
   const [submitting, setSubmitting] = useState(false);
@@ -181,7 +201,7 @@ function HikeCard({
 
           <p className="whitespace-pre-line text-sm text-stone-600">{hike.routeDescription}</p>
 
-          <PartyDetails partySize={hike.partySize} members={members} />
+          <PartyDetails partySize={hike.partySize} members={members} onEdit={onEditParty} />
         </div>
 
         <div className="flex flex-col gap-3 md:items-end md:justify-between">
@@ -258,10 +278,32 @@ export default function MyHikesPage() {
   const [hikes, setHikes] = useState<LoadedHikes | null>(null);
   const [activeTab, setActiveTab] = useState<HikePhase>("upcoming");
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [editingParty, setEditingParty] = useState<ListedHike | null>(null);
+  const [partyVersion, setPartyVersion] = useState(0);
   const [confirmingCancel, setConfirmingCancel] = useState<{
     hike: ListedHike;
     confirm: () => void;
   } | null>(null);
+
+  // MH-23: the saved party is reflected in the card right away, and the
+  // member list is fetched again for the new party.
+  function handlePartySaved(party: HikeParty) {
+    const hike = editingParty;
+    if (!hike) return;
+    setHikes((prev) => {
+      if (!prev) return prev;
+      const update = (list: ListedHike[]) =>
+        list.map((item) => (item.id === hike.id ? { ...item, partySize: party.partySize } : item));
+      return {
+        ...prev,
+        ongoing: update(prev.ongoing),
+        upcoming: update(prev.upcoming),
+        past: update(prev.past),
+      };
+    });
+    setPartyVersion((value) => value + 1);
+    setFeedback(`Party updated for "${hike.destination}".`);
+  }
 
   function handleHikeCompleted(updatedHike: Hike) {
     setHikes((prev) => {
@@ -329,7 +371,7 @@ export default function MyHikesPage() {
     () => (hikes ? [...hikes.ongoing, ...hikes.upcoming, ...hikes.past] : []),
     [hikes],
   );
-  const members = useHikeParties(allHikes);
+  const members = useHikeParties(allHikes, partyVersion);
 
   const isEmpty =
     hikes !== null &&
@@ -457,6 +499,9 @@ export default function MyHikesPage() {
                           onCancelRequest={(selectedHike, confirm) =>
                             setConfirmingCancel({ hike: selectedHike, confirm })
                           }
+                          onEditParty={
+                            hike.phase === "upcoming" ? () => setEditingParty(hike) : undefined
+                          }
                         />
                       ))}
                     </ul>
@@ -488,6 +533,15 @@ export default function MyHikesPage() {
         }}
         onCancel={() => setConfirmingCancel(null)}
       />
+      {editingParty && (
+        <EditPartyDialog
+          key={editingParty.id}
+          hikeId={editingParty.id}
+          destination={editingParty.destination}
+          onClose={() => setEditingParty(null)}
+          onSaved={handlePartySaved}
+        />
+      )}
     </AuthShell>
   );
 }

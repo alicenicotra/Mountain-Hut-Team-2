@@ -92,7 +92,7 @@ describe("MH-221 party member routes", () => {
 
   it("passes the authenticated owner id on reads and updates", async () => {
     vi.mocked(listHikeParty).mockResolvedValue(party);
-    vi.mocked(replaceHikeParty).mockResolvedValue(party);
+    vi.mocked(replaceHikeParty).mockResolvedValue({ status: "replaced", party });
     const get = await app.inject({
       method: "GET",
       url,
@@ -136,7 +136,7 @@ describe("MH-221 party member routes", () => {
 
   it("returns 404 for an unavailable or nonowned hike", async () => {
     vi.mocked(listHikeParty).mockResolvedValue(null);
-    vi.mocked(replaceHikeParty).mockResolvedValue(null);
+    vi.mocked(replaceHikeParty).mockResolvedValue({ status: "not-found" });
 
     const get = await app.inject({
       method: "GET",
@@ -216,7 +216,7 @@ describe("MH-221 party member routes", () => {
           phoneNumber: null,
         })),
       };
-      vi.mocked(replaceHikeParty).mockResolvedValue(result);
+      vi.mocked(replaceHikeParty).mockResolvedValue({ status: "replaced", party: result });
       const response = await app.inject({
         method: "PUT",
         url,
@@ -228,6 +228,22 @@ describe("MH-221 party member routes", () => {
       expect(replaceHikeParty).toHaveBeenCalledWith(12, 7, payload);
     },
   );
+
+  it("returns 409 once the hike has started (MH-23)", async () => {
+    vi.mocked(replaceHikeParty).mockResolvedValue({ status: "closed" });
+
+    const put = await app.inject({
+      method: "PUT",
+      url,
+      headers: headers("HIKER"),
+      payload: input,
+    });
+
+    expect(put.statusCode).toBe(StatusCodes.CONFLICT);
+    expect(put.json()).toEqual({
+      error: "The party can no longer be changed for this hike",
+    });
+  });
 
   it("handles service errors", async () => {
     vi.mocked(listHikeParty).mockRejectedValue(new Error("DB error"));

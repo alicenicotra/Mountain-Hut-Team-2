@@ -312,6 +312,83 @@ test.describe("registering party members (MH-23)", () => {
     await expect(membersList.getByText("Marco")).toBeVisible();
   });
 
+  test("updates party size and companions before the hike starts (MH-23)", async ({
+    page,
+  }) => {
+    await openAsNewHiker(page);
+    const day = dayFromToday(1);
+    const destination = unique("Ridge");
+
+    await field.destination(page).fill(destination);
+    await field.route(page).fill("Ridge path and back");
+    await field.departure(page).fill(`${day}T08:00`);
+    await page.getByRole("button", { name: "5 h", exact: true }).click();
+
+    await field.increaseParty(page).click();
+    await field.addMember(page).click();
+    const member1 = field.memberGroup(page, 1);
+    await member1.getByLabel("Name", { exact: true }).fill("Anna");
+    await member1.getByLabel("Phone (optional)").fill("+39 333 111 2222");
+
+    await registerButton(page).click();
+    await expect(page.getByRole("status")).toContainText(
+      `Hike to ${destination} registered.`,
+    );
+
+    const saved = (await myHikes(page)).find(
+      (hike: { destination: string }) => hike.destination === destination,
+    );
+
+    await page.getByRole("link", { name: "See my hikes" }).click();
+    await expect(page).toHaveURL(/\/my-hikes/);
+
+    const upcoming = page.getByRole("tabpanel", { name: "Upcoming hikes" });
+    await expect(upcoming.getByText(destination)).toBeVisible();
+    await expect(upcoming.getByText("Party of 2")).toBeVisible();
+    await upcoming.getByRole("button", { name: "Edit party" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Edit party" });
+    await expect(dialog).toBeVisible();
+    const dialogMember1 = dialog.getByRole("group", { name: "Member 1" });
+    await expect(
+      dialogMember1.getByLabel("Name", { exact: true }),
+    ).toHaveValue("Anna");
+    await expect(
+      dialogMember1.getByLabel("Phone (optional)"),
+    ).toHaveValue("+39 333 111 2222");
+
+    await dialog.getByRole("button", { name: "Increase party size" }).click();
+    await expect(dialog.locator("#partySize")).toHaveValue("3");
+    await dialogMember1
+      .getByLabel("Phone (optional)")
+      .fill("+39 333 999 8888");
+    await dialog.getByRole("button", { name: "Add member" }).click();
+    const dialogMember2 = dialog.getByRole("group", { name: "Member 2" });
+    await dialogMember2.getByLabel("Name", { exact: true }).fill("Luca");
+
+    await dialog.getByRole("button", { name: "Save party" }).click();
+
+    await expect(page.getByRole("status")).toContainText(
+      `Party updated for "${destination}".`,
+    );
+    await expect(dialog).toHaveCount(0);
+    await expect(upcoming.getByText("Party of 3")).toBeVisible();
+    await expect(upcoming.getByText("2 of 2 companions named")).toBeVisible();
+    const membersList = upcoming.getByRole("list", { name: "Party members" });
+    await expect(membersList.getByText("Anna")).toBeVisible();
+    await expect(membersList.getByText("+39 333 999 8888")).toBeVisible();
+    await expect(membersList.getByText("Luca")).toBeVisible();
+
+    const party = await hikeParty(page, saved.id);
+    expect(party).toMatchObject({
+      partySize: 3,
+      members: [
+        { name: "Anna", surname: null, phoneNumber: "+39 333 999 8888" },
+        { name: "Luca", surname: null, phoneNumber: null },
+      ],
+    });
+  });
+
   test("registers a hike with party size > 1 and no named companions", async ({
     page,
   }) => {

@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import Icon from "../../shared/components/Icon.tsx";
 import {
   MAX_MEMBER_NAME_LENGTH,
@@ -30,15 +29,14 @@ export default function PartyField({
   onMembersChange,
   inputClass,
 }: PartyFieldProps) {
-  const nextKey = useRef(0);
   // The party cannot shrink below the members already listed
   const minSize = members.length + 1;
   const full = members.length >= partySize - 1;
 
   function addMember() {
     if (full) return;
-    nextKey.current += 1;
-    onMembersChange([...members, { key: nextKey.current, name: "", surname: "", phone: "" }]);
+    const key = members.reduce((max, member) => Math.max(max, member.key), 0) + 1;
+    onMembersChange([...members, { key, name: "", surname: "", phone: "" }]);
   }
 
   function updateMember(key: number, field: "name" | "surname" | "phone", value: string) {
