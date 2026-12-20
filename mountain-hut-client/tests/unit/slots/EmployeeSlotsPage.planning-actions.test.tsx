@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import EmployeeSlotsPage from '../../../src/slots/pages/EmployeeSlotsPage.tsx'
 import { copyWeek, createSlot, createTable, getSlots, getTables } from '../../../src/slots/api/slots-api.ts'
-import { getSlotMenus } from '../../../src/slots/api/slot-menus-api.ts'
+import { getAvailableSlotMenus } from '../../../src/slots/api/slot-menus-api.ts'
 import type { TimeSlot } from '../../../src/slots/types/slot.ts'
 
 // Only the calls to the backend are replaced: the page and its forms are the real ones
@@ -15,7 +15,7 @@ vi.mock('../../../src/slots/api/slots-api.ts', () => ({
   createTable: vi.fn(),
   copyWeek: vi.fn(),
 }))
-vi.mock('../../../src/slots/api/slot-menus-api.ts', () => ({ getSlotMenus: vi.fn() }))
+vi.mock('../../../src/slots/api/slot-menus-api.ts', () => ({ getAvailableSlotMenus: vi.fn() }))
 
 const THURSDAY = '2099-01-15'
 const NEXT_MONDAY = '2099-01-19'
@@ -46,7 +46,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(getSlots).mockImplementation(async (date) => (date === THURSDAY ? [slot(1, '19:00', '21:00')] : []))
   vi.mocked(getTables).mockResolvedValue([{ id: 1, code: 'T1', seats: 4 }])
-  vi.mocked(getSlotMenus).mockResolvedValue([])
+  vi.mocked(getAvailableSlotMenus).mockResolvedValue([])
 })
 
 describe('EmployeeSlotsPage: something cannot be loaded', () => {
@@ -66,7 +66,7 @@ describe('EmployeeSlotsPage: something cannot be loaded', () => {
   })
 
   it('still lets staff create slots when only the menus fail', async () => {
-    vi.mocked(getSlotMenus).mockRejectedValue(new Error('Menus not available'))
+    vi.mocked(getAvailableSlotMenus).mockRejectedValue(new Error('Menus not available'))
     renderPage()
 
     expect(await screen.findByText(/Could not load menus: Menus not available/)).toBeInTheDocument()
