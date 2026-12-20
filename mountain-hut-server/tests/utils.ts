@@ -2,7 +2,7 @@ import argon2 from "argon2";
 import { randomInt } from "node:crypto";
 
 import { usersTable, type UserType } from "#src/db/schema";
-import type { FullUser } from "#src/users/user-repository";
+import type { FullUser, User, UserData } from "#src/users/user-repository";
 import type { DbExecutor } from "#src/db/types";
 
 export function formatHutDate(offsetDays: number): string {
@@ -15,28 +15,55 @@ export function formatHutDate(offsetDays: number): string {
   }).format(target);
 }
 
-export const randomPhone = () =>
-  `+393${randomInt(100_000_000, 1_000_000_000)}`;
+export const randomPhone = () => `+393${randomInt(100_000_000, 1_000_000_000)}`;
 
 export const TEST_PASSWORD = "Password123!";
+
+type SeedUserInput = { type: UserType } & Partial<Omit<UserData, "type">>;
+
+export async function seedUser(
+  executor: DbExecutor,
+  input: SeedUserInput,
+): Promise<User> {
+  const {
+    type,
+    name = type,
+    email = `${name}@hut.test`,
+    passwordHash = await argon2.hash(TEST_PASSWORD),
+    surname = type,
+    phoneNumber = randomPhone(),
+    notes = "Test notes",
+    emergencyContact = randomPhone(),
+  } = input;
+
+  const [user] = await executor
+    .insert(usersTable)
+    .values({
+      email,
+      passwordHash,
+      name,
+      surname,
+      phoneNumber,
+      type,
+      notes,
+      emergencyContact,
+    })
+    .returning();
+
+  return user;
+}
+
 export async function seedRandomUserWithRole(
   executor: DbExecutor,
   type: UserType,
   name: string = type,
 ): Promise<FullUser> {
-  const passwordHash = await argon2.hash(TEST_PASSWORD);
-  const data = {
+  const user = await seedUser(executor, {
     email: `${name}@hut.test`,
-    passwordHash,
-    name: `${type}`,
-    surname: `${type}`,
-    phoneNumber: randomPhone(),
+    name: type,
+    surname: type,
     type,
-    notes: "Test notes",
-    emergencyContact: randomPhone(),
-  };
+  });
 
-  const [user] = await executor.insert(usersTable).values(data).returning();
-
-  return { id: user.id, ...data };
+  return user as FullUser;
 }

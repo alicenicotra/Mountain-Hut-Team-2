@@ -7,101 +7,83 @@ import {
   it,
   vi,
 } from "vitest";
-import argon2 from "argon2";
+
+import { buildApp } from "#src/server";
 import { usersTable } from "#src/db/schema";
+import type { FullUser, User } from "#src/users/user-repository";
+import { getMockedDatabase } from "../helpers/db.ts";
 import { resetTestDatabase } from "../../test-database.ts";
 import { loginAndGetCookie } from "../helpers/auth.ts";
-import { getMockedDatabase } from "../helpers/db.ts";
+import {
+  seedRandomUserWithRole,
+  seedUser,
+  TEST_PASSWORD,
+} from "../../utils.ts";
 
+// ------ initialize app and mock database
 vi.mock("#src/db/database", async () => {
   const { createMockDatabaseModule } = await import("../helpers/db.ts");
   return createMockDatabaseModule();
 });
-
 const { db: testDb, client, cleanup } = await getMockedDatabase();
-const { buildApp } = await import("#src/server");
+const app = await buildApp({ logger: false });
 
-const app = buildApp({ logger: false });
-
-const TEST_PASSWORD = "Password123!";
-let passwordHash: string;
+// ------ shared variables
+let employee: FullUser;
+let hiker: FullUser;
+let luca: User;
 let employeeCookie = "";
 let hikerCookie = "";
 
-const LUCA_USER = {
-  email: "luca.neri@example.com",
-  name: "Luca",
-  surname: "Neri",
-  phoneNumber: "+393335554433",
-  type: "EMPLOYEE" as const,
-};
-
-async function seedUsers() {
-  await resetTestDatabase(client);
-
-  await testDb.insert(usersTable).values([
-    {
-      ...LUCA_USER,
-      passwordHash,
-    },
-    {
-      email: "staff@hut.test",
-      passwordHash,
-      name: "Staff",
-      surname: "Member",
-      phoneNumber: "+393330001111",
-      type: "EMPLOYEE",
-    },
-    {
-      email: "hiker@hut.test",
-      passwordHash,
-      name: "Hiker",
-      surname: "One",
-      phoneNumber: "+393332223333",
-      type: "HIKER",
-    },
-  ]);
-}
-
-async function login(email: string): Promise<string> {
-  return loginAndGetCookie(app, email, TEST_PASSWORD);
-}
-
-beforeAll(async () => {
-  passwordHash = await argon2.hash(TEST_PASSWORD);
-  await app.ready();
-});
+beforeAll(async () => await app.ready());
 
 beforeEach(async () => {
-  await seedUsers();
-  employeeCookie = await login("staff@hut.test");
-  hikerCookie = await login("hiker@hut.test");
+  await resetTestDatabase(client);
+  employee = await seedRandomUserWithRole(testDb, "EMPLOYEE");
+  hiker = await seedRandomUserWithRole(testDb, "HIKER");
+  luca = await seedUser(testDb, {
+    email: "luca.neri@example.com",
+    name: "Luca",
+    surname: "Neri",
+    phoneNumber: "+393335554433",
+    type: "EMPLOYEE",
+  });
+  employeeCookie = await loginAndGetCookie(app, employee.email, TEST_PASSWORD);
+  hikerCookie = await loginAndGetCookie(app, hiker.email, TEST_PASSWORD);
 });
 
 afterAll(async () => {
   await app.close();
-  await client.close();
+  client.close();
   cleanup();
 });
+
+const getUsers = (query: string, cookie: string | null = employeeCookie) =>
+  app.inject({
+    method: "GET",
+    url: `/api/v1/users${query}`,
+    ...(cookie ? { headers: { cookie } } : {}),
+  });
+
+const expectLuca = (user: Record<string, unknown>) => {
+  expect(user).toMatchObject({
+    email: luca.email,
+    name: luca.name,
+    surname: luca.surname,
+  });
+};
 
 describe("GET /api/v1/users integration tests", () => {
   describe("Authentication & Authorization", () => {
     it("returns 401 Unauthorized when unauthenticated", async () => {
-      const res = await app.inject({
-        method: "GET",
-        url: "/api/v1/users?name=Luca",
-      });
+      const res = await getUsers("?name=Luca", null);
 
       expect(res.statusCode).toBe(401);
       expect(res.json()).toEqual({ error: "Authentication required" });
     });
 
     it("returns 403 Forbidden when requested by a HIKER", async () => {
-      const res = await app.inject({
-        method: "GET",
-        url: "/api/v1/users?name=Luca",
-        headers: { cookie: hikerCookie },
-      });
+      const res = await getUsers("?name=Luca", hikerCookie);
 
       expect(res.statusCode).toBe(403);
       expect(res.json()).toEqual({ error: "Insufficient permissions" });
@@ -110,150 +92,98 @@ describe("GET /api/v1/users integration tests", () => {
 
   describe("Successful User Retrieval (200 OK)", () => {
     it("fetches user by name only (get-existing-user-name-only.hurl)", async () => {
-      const res = await app.inject({
-        method: "GET",
-        url: "/api/v1/users?name=Luca",
-        headers: { cookie: employeeCookie },
-      });
+      const res = await getUsers("?name=Luca");
 
       expect(res.statusCode).toBe(200);
       const data = res.json();
       expect(data).toBeInstanceOf(Array);
       expect(data.length).toBeGreaterThanOrEqual(1);
-      expect(data[0].email).toBe("luca.neri@example.com");
-      expect(data[0].name).toBe("Luca");
-      expect(data[0].surname).toBe("Neri");
+      expectLuca(data[0]);
     });
 
     it("fetches user by surname only (get-existing-user-surname-only.hurl)", async () => {
-      const res = await app.inject({
-        method: "GET",
-        url: "/api/v1/users?surname=Neri",
-        headers: { cookie: employeeCookie },
-      });
+      const res = await getUsers("?surname=Neri");
 
       expect(res.statusCode).toBe(200);
       const data = res.json();
       expect(data).toBeInstanceOf(Array);
       expect(data.length).toBeGreaterThanOrEqual(1);
-      expect(data[0].email).toBe("luca.neri@example.com");
-      expect(data[0].name).toBe("Luca");
-      expect(data[0].surname).toBe("Neri");
+      expectLuca(data[0]);
     });
 
     it("fetches user by name and surname (get-existing-user-name-surname.hurl)", async () => {
-      const res = await app.inject({
-        method: "GET",
-        url: "/api/v1/users?name=Luca&surname=Neri",
-        headers: { cookie: employeeCookie },
-      });
+      const res = await getUsers("?name=Luca&surname=Neri");
 
       expect(res.statusCode).toBe(200);
       const data = res.json();
       expect(data).toBeInstanceOf(Array);
       expect(data.length).toBeGreaterThanOrEqual(1);
-      expect(data[0].email).toBe("luca.neri@example.com");
-      expect(data[0].name).toBe("Luca");
-      expect(data[0].surname).toBe("Neri");
+      expectLuca(data[0]);
     });
 
     it("fetches user with uncapitalized name and surname (get-existing-name-surname-uncapitalized.hurl)", async () => {
-      const res = await app.inject({
-        method: "GET",
-        url: "/api/v1/users?name=luca&surname=neri",
-        headers: { cookie: employeeCookie },
-      });
+      const res = await getUsers(
+        `?name=${luca.name.toLowerCase()}&surname=${luca.surname!.toLowerCase()}`,
+      );
 
       expect(res.statusCode).toBe(200);
       const data = res.json();
       expect(data).toBeInstanceOf(Array);
       expect(data.length).toBeGreaterThanOrEqual(1);
-      expect(data[0].email).toBe("luca.neri@example.com");
-      expect(data[0].name).toBe("Luca");
-      expect(data[0].surname).toBe("Neri");
+      expectLuca(data[0]);
     });
 
     it("fetches user by email (get-existing-user-email.hurl)", async () => {
-      const res = await app.inject({
-        method: "GET",
-        url: "/api/v1/users?email=luca.neri@example.com",
-        headers: { cookie: employeeCookie },
-      });
+      const res = await getUsers(`?email=${encodeURIComponent(luca.email!)}`);
 
       expect(res.statusCode).toBe(200);
       const data = res.json();
       expect(data).toBeInstanceOf(Array);
       expect(data.length).toBe(1);
-      expect(data[0].email).toBe("luca.neri@example.com");
-      expect(data[0].name).toBe("Luca");
-      expect(data[0].surname).toBe("Neri");
+      expectLuca(data[0]);
     });
 
     it("fetches user by phone number (get-existing-user-phone-number.hurl)", async () => {
-      const res = await app.inject({
-        method: "GET",
-        url: "/api/v1/users?phoneNumber=%2B393335554433",
-        headers: { cookie: employeeCookie },
-      });
+      const res = await getUsers(
+        `?phoneNumber=${encodeURIComponent(luca.phoneNumber!)}`,
+      );
 
       expect(res.statusCode).toBe(200);
       const data = res.json();
       expect(data).toBeInstanceOf(Array);
       expect(data.length).toBe(1);
-      expect(data[0].email).toBe("luca.neri@example.com");
-      expect(data[0].name).toBe("Luca");
-      expect(data[0].surname).toBe("Neri");
+      expectLuca(data[0]);
     });
   });
 
   describe("Not Found Handling (404 Not Found)", () => {
     it("returns 404 for non-existent user (get-nonexistent.hurl)", async () => {
-      const res = await app.inject({
-        method: "GET",
-        url: "/api/v1/users?name=asdf",
-        headers: { cookie: employeeCookie },
-      });
+      const res = await getUsers("?name=asdf");
 
       expect(res.statusCode).toBe(404);
       expect(res.json()).toEqual({ error: "User Not Found" });
     });
 
     it("returns 404 for empty / whitespace name (get-existing-user-empty-name.hurl)", async () => {
-      const res = await app.inject({
-        method: "GET",
-        url: "/api/v1/users?name=%20",
-        headers: { cookie: employeeCookie },
-      });
+      const res = await getUsers("?name=%20");
 
       expect(res.statusCode).toBe(404);
     });
 
     it("returns 404 for empty / whitespace surname (get-existing-user-empty-surname.hurl)", async () => {
-      const res = await app.inject({
-        method: "GET",
-        url: "/api/v1/users?surname=%20",
-        headers: { cookie: employeeCookie },
-      });
+      const res = await getUsers("?surname=%20");
 
       expect(res.statusCode).toBe(404);
     });
 
     it("returns 404 for empty / whitespace email (get-existing-user-empty-email.hurl)", async () => {
-      const res = await app.inject({
-        method: "GET",
-        url: "/api/v1/users?email=%20",
-        headers: { cookie: employeeCookie },
-      });
+      const res = await getUsers("?email=%20");
 
       expect(res.statusCode).toBe(404);
     });
 
     it("returns 404 for empty / whitespace phone number (get-existing-user-empty-phone-number.hurl)", async () => {
-      const res = await app.inject({
-        method: "GET",
-        url: "/api/v1/users?phoneNumber=%20",
-        headers: { cookie: employeeCookie },
-      });
+      const res = await getUsers("?phoneNumber=%20");
 
       expect(res.statusCode).toBe(404);
     });
@@ -262,6 +192,9 @@ describe("GET /api/v1/users integration tests", () => {
 
 // MH-274: the staff find a hiker while typing, without the whole name
 describe("GET /api/v1/users?q= (search while typing)", () => {
+  let giulia: User;
+  let gianni: User;
+
   async function search(q: string) {
     return app.inject({
       method: "GET",
@@ -274,25 +207,23 @@ describe("GET /api/v1/users?q= (search while typing)", () => {
     res.json().map((user) => user.name);
 
   beforeEach(async () => {
-    await testDb.insert(usersTable).values([
-      {
-        email: "giulia.verdi@example.com",
-        passwordHash,
-        name: "Giulia",
-        surname: "Verdi",
-        phoneNumber: "+393337778899",
-        type: "HIKER",
-      },
-      // created at the hut, without email or phone
-      {
-        email: null,
-        passwordHash: null,
-        name: "Gianni",
-        surname: null,
-        phoneNumber: null,
-        type: "THROWAWAY",
-      },
-    ]);
+    giulia = await seedUser(testDb, {
+      email: "giulia.verdi@example.com",
+      name: "Giulia",
+      surname: "Verdi",
+      phoneNumber: "+393337778899",
+      type: "HIKER",
+    });
+    gianni = await seedUser(testDb, {
+      email: null,
+      passwordHash: null,
+      name: "Gianni",
+      surname: null,
+      phoneNumber: null,
+      notes: null,
+      emergencyContact: null,
+      type: "THROWAWAY",
+    });
   });
 
   it.each(["gi", "GI", "Giu"])(
@@ -301,7 +232,7 @@ describe("GET /api/v1/users?q= (search while typing)", () => {
       const res = await search(q);
 
       expect(res.statusCode).toBe(200);
-      expect(names(res)).toContain("Giulia");
+      expect(names(res)).toContain(giulia.name);
     },
   );
 
@@ -309,28 +240,36 @@ describe("GET /api/v1/users?q= (search while typing)", () => {
     const res = await search("gian");
 
     expect(res.statusCode).toBe(200);
-    expect(names(res)).toEqual(["Gianni"]);
+    expect(names(res)).toEqual([gianni.name]);
   });
 
   it("matches the start of the surname and of the email", async () => {
-    expect(names(await search("verd"))).toEqual(["Giulia"]);
-    expect(names(await search("luca.ne"))).toEqual(["Luca"]);
+    expect(
+      names(await search(giulia.surname!.slice(0, 4).toLowerCase())),
+    ).toEqual([giulia.name]);
+    expect(names(await search(luca.email!.slice(0, 7)))).toEqual([luca.name]);
   });
 
   it("needs every word to match, in any order", async () => {
-    expect(names(await search("giulia ver"))).toEqual(["Giulia"]);
-    expect(names(await search("verdi g"))).toEqual(["Giulia"]);
-    expect((await search("giulia neri")).statusCode).toBe(404);
+    expect(
+      names(await search(`${giulia.name} ${giulia.surname!.slice(0, 3)}`)),
+    ).toEqual([giulia.name]);
+    expect(names(await search(`${giulia.surname} g`))).toEqual([giulia.name]);
+    expect((await search(`${giulia.name} ${luca.surname}`)).statusCode).toBe(
+      404,
+    );
   });
 
   it("does not match the middle of a word", async () => {
-    expect((await search("ulia")).statusCode).toBe(404);
+    expect((await search(giulia.name.slice(2).toLowerCase())).statusCode).toBe(
+      404,
+    );
   });
 
   it.each(["333 7778", "+39 333 7778899", "7778899"])(
     "finds the phone numbers that contain the digits of %j",
     async (q) => {
-      expect(names(await search(q))).toEqual(["Giulia"]);
+      expect(names(await search(q))).toEqual([giulia.name]);
     },
   );
 
@@ -347,7 +286,7 @@ describe("GET /api/v1/users?q= (search while typing)", () => {
     await testDb.insert(usersTable).values(
       Array.from({ length: 25 }, (_, i) => ({
         email: `walker${i}@example.com`,
-        passwordHash,
+        passwordHash: employee.passwordHash,
         name: "Walker",
         surname: `Surname ${String(i).padStart(2, "0")}`,
         phoneNumber: `+3934000000${String(i).padStart(2, "0")}`,
