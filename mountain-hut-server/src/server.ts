@@ -21,6 +21,7 @@ import { hikeRoutes } from "#src/hikes/hike-routes";
 import { createOverdueScheduler } from "#src/hikes/overdue-scheduler";
 import { menuRoutes } from "#src/menus/menu-routes";
 import { slotRoutes } from "#src/slots/slot-routes";
+import { tableRoutes } from "#src/slots/tables/table-routes";
 import { staffBookingRoutes } from "#src/booking/routes/staff-booking-routes";
 import { userResponseSchema } from "#src/users/user-schema";
 import { userRoutes } from "#src/users/user-routes";
@@ -67,6 +68,7 @@ export function buildApp(opts: FastifyServerOptions = {}) {
   const BASE_URL = "/api/v1";
 
   server.register(slotRoutes, { prefix: BASE_URL });
+  server.register(tableRoutes, { prefix: `${BASE_URL}/tables` });
   server.register(availabilityRoutes, { prefix: BASE_URL });
   server.register(bookingRoutes, { prefix: BASE_URL });
   server.register(changeBookingRoutes, { prefix: BASE_URL });

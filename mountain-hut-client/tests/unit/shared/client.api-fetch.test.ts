@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiFetch } from '../../../src/shared/api/client.ts'
+import { ApiError, apiFetch, apiFetchNoContent } from '../../../src/shared/api/client.ts'
 
 const fetchMock = vi.fn()
 
@@ -53,6 +53,17 @@ describe('apiFetch', () => {
         '/api/v1/tables',
         expect.objectContaining({ method: 'POST', body }),
       )
+    })
+
+    it('accepts a successful response with no content', async () => {
+      fetchMock.mockResolvedValue(new Response(null, { status: 204 }))
+
+      await expect(apiFetchNoContent('/slots/12/menus/4', { method: 'DELETE' }))
+        .resolves.toBeUndefined()
+      expect(fetchMock).toHaveBeenCalledWith('/api/v1/slots/12/menus/4', {
+        headers: {},
+        method: 'DELETE',
+      })
     })
   })
 

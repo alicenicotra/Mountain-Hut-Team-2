@@ -23,18 +23,12 @@ import type { DbExecutor } from "#src/db/types";
 export type { DbClient, DbTransaction, DbExecutor } from "#src/db/types";
 
 export class MenuRepository {
-  static async getMenus(type?: MenuType): Promise<MenuWithDishes[]> {
-    const menus = await db
-      .select()
-      .from(menusTable)
-      .where(type ? eq(menusTable.type, type) : undefined);
-
+  static async attachDishes(menus: Menu[]): Promise<MenuWithDishes[]> {
     if (menus.length === 0) {
       return [];
     }
 
     const menuIds = menus.map((m) => m.id);
-
     const menuDishRows = await loadMenuDishes(menuIds);
 
     const dishesByMenuId = new Map<number, Dish[]>();
@@ -50,6 +44,15 @@ export class MenuRepository {
       ...menu,
       dishes: dishesByMenuId.get(menu.id) ?? [],
     }));
+  }
+
+  static async getMenus(type?: MenuType): Promise<MenuWithDishes[]> {
+    const menus = await db
+      .select()
+      .from(menusTable)
+      .where(type ? eq(menusTable.type, type) : undefined);
+
+    return MenuRepository.attachDishes(menus);
   }
 
   static async createMenu(

@@ -27,6 +27,7 @@ describe('occupancy API', () => {
         to: '14:00',
         totalSeats: 2,
         tables: [{ id: 7, code: 'T1', seats: 2, booked: 1 }],
+        menus: [{ id: 4, name: 'Hut Lunch', type: 'TEMPLATE' }],
       },
     ]
     const fetchMock = vi.fn().mockResolvedValue(fakeResponse(200, slots))

@@ -1,107 +1,28 @@
-import { coercedPositiveIdField } from "#src/shared/fields";
-import { sendRouteError, sendValidationError } from "#src/shared/errors";
 import type { FastifyPluginAsync } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
+
 import { z } from "zod";
 
+import { menuSchema } from "#src/menus/menu-schema";
+import { sendRouteError, sendValidationError } from "#src/shared/errors";
 import { requireStaff } from "#src/shared/hooks/require-role";
+import { errorSchema } from "#src/shared/schemas";
 import { SlotError, createSlot, getSlot, listSlots } from "./slots.ts";
 import { copyWeeklySchedule } from "./copy-week.ts";
-import { createTable, listTables } from "./tables.ts";
-import { listSlotsQuerySchema } from "./slots-schema.ts";
+import { customizeSlotMenu, getSlotMenus, removeSlotMenu } from "./slot-menus.ts";
+import {
+  copyWeekSchema,
+  createSlotSchema,
+  customizeSlotMenuSchema,
+  listSlotsQuerySchema,
+  slotIdParamsSchema,
+  slotMenuParamsSchema,
+  slotParamsSchema,
+} from "./slots-schema.ts";
 import { StatusCodes } from "http-status-codes";
-
-const time = z.iso.time({ precision: -1 }); // "HH:MM"
-// MH-89: keep in sync with MAX_TABLE_SEATS in the client's AddTableForm
-const MAX_TABLE_SEATS = 20;
-
-const createTableSchema = z
-  .object({
-    code: z.string().trim().min(1).max(20),
-    seats: z.number().int().positive().max(MAX_TABLE_SEATS),
-  })
-  .strict();
-
-const createSlotSchema = z
-  .object({
-    date: z.iso.date(),
-    from: time,
-    to: time,
-    // A slot can be created without tables: it then has 0 seats
-    tableIds: z.array(z.number().int().positive()).default([]),
-    menuIds: z.array(z.number().int().positive()).default([]),
-  })
-  .strict()
-  .refine((slot) => slot.from < slot.to, {
-    message: "'from' must be before 'to'",
-    path: ["to"],
-  })
-  .refine((slot) => new Set(slot.tableIds).size === slot.tableIds.length, {
-    message: "tableIds must not contain duplicates",
-    path: ["tableIds"],
-  })
-  .refine((slot) => new Set(slot.menuIds).size === slot.menuIds.length, {
-    message: "menuIds must not contain duplicates",
-    path: ["menuIds"],
-  });
-
-const slotParamsSchema = z.object({ id: coercedPositiveIdField });
-
-const copyWeekSchema = z
-  .object({
-    sourceWeekStart: z.iso.date(),
-    targetWeekStart: z.iso.date(),
-    weeks: z.number().int().min(1).max(12).default(1),
-  })
-  .strict();
 
 export const slotRoutes: FastifyPluginAsync = async (server) => {
   const typed = server.withTypeProvider<ZodTypeProvider>();
-
-  typed.get(
-    "/tables",
-    {
-      schema: {
-        tags: ["Tables"],
-        summary: "List all tables",
-        // response: {
-        //   [StatusCodes.OK]: z.array(tableSchema),
-        // },
-      },
-    },
-    async () => listTables(),
-  );
-
-  typed.post(
-    "/tables",
-    {
-      preHandler: requireStaff,
-      schema: {
-        tags: ["Tables"],
-        summary: "Create a table",
-        description: "Roles: `EMPLOYEE`, `WARDEN`.",
-        // body: createTableSchema,
-        // response: {
-        //   [StatusCodes.CREATED]: tableSchema,
-        //   [StatusCodes.CONFLICT]: errorSchema,
-        // },
-      },
-    },
-    async (request, reply) => {
-      const parsed = createTableSchema.safeParse(request.body);
-
-      if (!parsed.success) {
-        return sendValidationError(reply, "Invalid request body", parsed.error.issues);
-      }
-
-      try {
-        const table = await createTable(parsed.data);
-        return reply.status(201).send(table);
-      } catch (error) {
-        return sendRouteError(request, reply, error, SlotError);
-      }
-    },
-  );
 
   typed.get(
     "/slots",
@@ -144,7 +65,11 @@ Copies slot times and existing table associations from a Monday-Sunday source we
     async (request, reply) => {
       const parsed = copyWeekSchema.safeParse(request.body);
       if (!parsed.success) {
-        return sendValidationError(reply, "Invalid request body", parsed.error.issues);
+        return sendValidationError(
+          reply,
+          "Invalid request body",
+          parsed.error.issues,
+        );
       }
       try {
         return reply.status(201).send(await copyWeeklySchedule(parsed.data));
@@ -172,7 +97,11 @@ Copies slot times and existing table associations from a Monday-Sunday source we
       const parsed = slotParamsSchema.safeParse(request.params);
 
       if (!parsed.success) {
-        return sendValidationError(reply, "Invalid path parameters", parsed.error.issues);
+        return sendValidationError(
+          reply,
+          "Invalid path parameters",
+          parsed.error.issues,
+        );
       }
 
       try {
@@ -204,7 +133,11 @@ Copies slot times and existing table associations from a Monday-Sunday source we
       const parsed = createSlotSchema.safeParse(request.body);
 
       if (!parsed.success) {
-        return sendValidationError(reply, "Invalid request body", parsed.error.issues);
+        return sendValidationError(
+          reply,
+          "Invalid request body",
+          parsed.error.issues,
+        );
       }
 
       try {
@@ -213,6 +146,69 @@ Copies slot times and existing table associations from a Monday-Sunday source we
       } catch (error) {
         return sendRouteError(request, reply, error, SlotError);
       }
+    },
+  );
+
+  typed.get(
+    "/slots/:slotId/menus",
+    {
+      schema: {
+        tags: ["Slots"],
+        summary: "List the menus assigned to a given slot.",
+        params: slotIdParamsSchema,
+        response: {
+          [StatusCodes.OK]: z.array(menuSchema),
+          [StatusCodes.NOT_FOUND]: errorSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const menus = await getSlotMenus(request.params.slotId);
+      return reply.status(StatusCodes.OK).send(menus);
+    },
+  );
+
+  typed.post(
+    "/slots/:slotId/menus/:menuId",
+    {
+      preHandler: requireStaff,
+      schema: {
+        tags: ["Slots"],
+        summary: "Customize a menu for a single slot",
+        description:
+          "Roles: `EMPLOYEE`, `WARDEN`. Shared menus are copied to an EXTRAORDINARY menu for this slot. An EXTRAORDINARY menu assigned only to this slot is updated in place.",
+        params: slotMenuParamsSchema,
+        body: customizeSlotMenuSchema,
+      },
+    },
+    async (request, reply) => {
+      const menu = await customizeSlotMenu(
+        request.params.slotId,
+        request.params.menuId,
+        request.body,
+      );
+      const status = menu.id === request.params.menuId
+        ? StatusCodes.OK
+        : StatusCodes.CREATED;
+      return reply.status(status).send(menu);
+    },
+  );
+
+  typed.delete(
+    "/slots/:slotId/menus/:menuId",
+    {
+      preHandler: requireStaff,
+      schema: {
+        tags: ["Slots"],
+        summary: "Remove a menu from a single slot",
+        description:
+          "Roles: `EMPLOYEE`, `WARDEN`. Unlinks the menu from the given slot only, and deletes it if it is an unreferenced EXTRAORDINARY menu.",
+        params: slotMenuParamsSchema,
+      },
+    },
+    async (request, reply) => {
+      await removeSlotMenu(request.params.slotId, request.params.menuId);
+      return reply.status(StatusCodes.NO_CONTENT).send(null);
     },
   );
 };

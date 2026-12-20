@@ -28,6 +28,7 @@ export type ReservationStatusType = (typeof RESERVATION_STATUS)[number];
 export const MENU_TYPES = [
   "TEMPLATE", // "regular" menus offered by the Hut.
   "MODIFIED", // template menu with some added/removed dishes.
+  "EXTRAORDINARY", // copy-on-write menu customized for a single slot.
   "CANCELED", // menus that the Hut doesn't serve anymore.
 ] as const;
 export type MenuType = (typeof MENU_TYPES)[number];

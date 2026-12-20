@@ -33,7 +33,7 @@ function errorMessage(status: number, raw: string): string {
   return `API error ${status}: ${raw}`;
 }
 
-export async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
+async function apiRequest(path: string, options?: RequestInit): Promise<Response> {
   const res = await fetch(`${BASE_URL}${path}`, {
     headers: { "Content-Type": "application/json" },
     ...options,
@@ -45,5 +45,17 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
     throw new ApiError(res.status, errorMessage(res.status, raw));
   }
 
+  return res;
+}
+
+export async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
+  const res = await apiRequest(path, options);
   return res.json() as Promise<T>;
+}
+
+export async function apiFetchNoContent(path: string, options?: RequestInit): Promise<void> {
+  await apiRequest(path, {
+    ...options,
+    headers: options?.headers ?? {},
+  });
 }

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createSlot,
   createTable,
+  getSlot,
   getSlots,
   getTables,
 } from "../../../src/slots/api/slots-api.ts";
@@ -53,6 +54,15 @@ describe("slots-api", () => {
     expect(fetchMock.mock.calls[0][0]).toBe(
       "/api/v1/slots?from=2026-12-01&to=2026-12-01",
     );
+  });
+
+  it("getSlot fetches one slot by ID", async () => {
+    const slot = { id: 12, date: "2026-12-01", from: "12:00", to: "14:00", totalSeats: 4, tables: [] };
+    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(200, slot));
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await getSlot(12)).toEqual(slot);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/slots/12");
   });
 
   it("createSlot posts to /api/v1/slots", async () => {

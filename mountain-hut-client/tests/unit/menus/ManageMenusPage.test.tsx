@@ -3,11 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ManageMenusPage from "../../../src/menus/pages/ManageMenusPage.tsx";
 import { createDish, createMenu, getDishAllergens, getDishes, getMenus } from "../../../src/menus/api/menus-api.ts";
-import type { Dish, Menu } from "../../../src/menus/types/menu.ts";
+import type { ActiveMenu, Dish } from "../../../src/menus/types/menu.ts";
 
 vi.mock("../../../src/menus/api/menus-api.ts", () => ({
   getMenus: vi.fn(), getDishes: vi.fn(), createMenu: vi.fn(), createDish: vi.fn(), getDishAllergens: vi.fn(),
-  isMenuMockMode: true,
 }));
 
 const dishes: Dish[] = [
@@ -15,11 +14,10 @@ const dishes: Dish[] = [
   { id: 2, name: "Polenta", description: null, course: "MAIN" },
   { id: 3, name: "Apple cake", description: null, course: "DESSERT" },
 ];
-const menus: Menu[] = [
+const menus: ActiveMenu[] = [
   { id: 11, name: "Regular", type: "TEMPLATE", dishes: [dishes[0], dishes[1]] },
   { id: 12, name: "Vegetarian", type: "TEMPLATE", dishes: [dishes[0], dishes[2]] },
   { id: 13, name: "Custom test", type: "MODIFIED", dishes: [dishes[2]] },
-  { id: 14, name: "Old menu", type: "CANCELED", dishes: [] },
 ];
 
 beforeEach(() => {
@@ -30,14 +28,13 @@ beforeEach(() => {
 });
 
 describe("MH-162 Manage Menus page", () => {
-  it("separates default and custom menus, excluding canceled ones", async () => {
+  it("separates default and custom menus", async () => {
     render(<ManageMenusPage />);
     const defaults = await screen.findByRole("region", { name: "Default menus" });
     const custom = screen.getByRole("region", { name: "Custom menus" });
     expect(within(defaults).getByRole("button", { name: "Regular" })).toHaveAttribute("aria-pressed", "true");
     expect(within(defaults).getByRole("button", { name: "Vegetarian" })).toBeInTheDocument();
     expect(within(custom).getByRole("button", { name: "Custom test" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Old menu" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Course 1")).toHaveValue("1");
     expect(screen.getByLabelText("Course 2")).toHaveValue("2");
   });

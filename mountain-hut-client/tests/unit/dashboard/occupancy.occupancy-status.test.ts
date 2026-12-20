@@ -13,6 +13,7 @@ function slot(overrides: Partial<OccupancySlot> = {}): OccupancySlot {
       { id: 1, code: 'T1', seats: 2, booked: 0 },
       { id: 3, code: 'T3', seats: 4, booked: 0 },
     ],
+    menus: [],
     ...overrides,
   }
 }

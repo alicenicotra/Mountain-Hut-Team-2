@@ -25,6 +25,8 @@ import { dishRoutes } from "#src/menus/dishes/dish-routes";
 import { menuRoutes } from "#src/menus/menu-routes";
 import { MenuRepository } from "#src/menus/menu-repository";
 import { slotRoutes } from "#src/slots/slot-routes";
+import { tableRoutes } from "#src/slots/tables/table-routes";
+import { errorHandlerPlugin } from "#src/shared/plugins/error-handler";
 
 let app: ReturnType<typeof Fastify>;
 
@@ -89,12 +91,14 @@ beforeEach(async () => {
   app = Fastify();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
+  app.register(errorHandlerPlugin);
   app.addHook("preHandler", async (request: FastifyRequest) => {
     request.user = { id: 1, type: "EMPLOYEE" } as FastifyRequest["user"];
   });
   await app.register(menuRoutes, { prefix: "/menus" });
   await app.register(dishRoutes, { prefix: "/dishes" });
   await app.register(slotRoutes);
+  await app.register(tableRoutes, { prefix: "/tables" });
   await app.ready();
 });
 

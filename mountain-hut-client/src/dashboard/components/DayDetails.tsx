@@ -1,10 +1,11 @@
 import { Link } from "react-router";
 import Icon from "../../shared/components/Icon.tsx";
 import OccupancyBar from "../../shared/components/OccupancyBar.tsx";
-import { formatDay, isEvening } from "../../shared/utils/date.ts";
+import { formatDay } from "../../shared/utils/date.ts";
 import type { DataState, OccupancySlot } from "../types/occupancy.ts";
 import { STATUS_STYLE, occupancyOf } from "../utils/occupancy.ts";
 import Spinner from "../../shared/components/Spinner.tsx";
+import SlotCard from "../../slots/components/SlotCard.tsx";
 
 interface DayDetailsProps {
   date: string;
@@ -70,43 +71,9 @@ export default function DayDetails({ date, slots, state }: DayDetailsProps) {
           </div>
 
           <ul className="space-y-3" aria-label="Slots of the day">
-            {slots.map((slot) => {
-              const occupancy = occupancyOf([slot]);
-              const evening = isEvening(slot.from);
-              return (
-                <li key={slot.id} className="space-y-3 rounded-xl border border-stone-200 bg-white p-4 shadow-xs">
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="flex items-center gap-2 text-lg font-semibold text-stone-900">
-                      <Icon name={evening ? "moon" : "sun"} className={`w-5 h-5 ${evening ? "text-indigo-500" : "text-amber-500"}`} />
-                      {slot.from}–{slot.to}
-                    </p>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-green-100 px-2.5 py-1 text-sm font-medium text-green-800">
-                      <Icon name="users" className="w-4 h-4" />
-                      {slot.totalSeats} seats
-                    </span>
-                  </div>
-
-                  {slot.tables.length > 0 && (
-                    <ul className="flex flex-wrap gap-2" aria-label={`Tables of ${slot.from}–${slot.to}`}>
-                      {slot.tables.map((table) => (
-                        <li
-                          key={table.id}
-                          className={`rounded-md border px-2.5 py-1 text-sm ${
-                            table.booked >= table.seats
-                              ? "border-red-200 bg-red-50 text-red-800"
-                              : "border-stone-200 bg-stone-50 text-stone-700"
-                          }`}
-                        >
-                          {table.code} · {Math.min(table.booked, table.seats)}/{table.seats} booked
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  <OccupancyBar booked={occupancy.booked} total={occupancy.total} showLabels />
-                </li>
-              );
-            })}
+            {slots.map((slot, index) => (
+              <SlotCard key={slot.id} slot={slot} animationIndex={index} />
+            ))}
           </ul>
           <NewSlotLink date={date} />
         </>

@@ -1,5 +1,7 @@
+import type { SlotMenu } from "../../slots/types/slot.ts";
+
 // Shape of GET /slots?from=&to= agreed with the backend of story MH-12 (task MH-120):
-// the slot response of GET /slots, where every table also says how many seats are booked
+// the slot response of GET /slots, including assigned menus and booked seats per table
 export interface OccupancyTable {
   id: number;
   code: string; // e.g. "T1"
@@ -14,6 +16,7 @@ export interface OccupancySlot {
   to: string; // "HH:MM"
   totalSeats: number;
   tables: OccupancyTable[];
+  menus?: SlotMenu[] | null;
 }
 
 // How full a day (or a slot) is, from the staff point of view
