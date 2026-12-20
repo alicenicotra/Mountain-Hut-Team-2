@@ -1,3 +1,4 @@
+import { hikerContact, hikerContactProjection } from "./hiker-contact.ts";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "#src/db/database";
 import {
@@ -39,9 +40,7 @@ export class OverdueNotificationRepository {
         destination: hikesTable.destination,
         expectedReturnAt: hikesTable.expectedReturnAt,
         emergencyContactPhone: hikesTable.emergencyContactPhone,
-        hikerName: usersTable.name,
-        hikerSurname: usersTable.surname,
-        hikerPhoneNumber: usersTable.phoneNumber,
+        ...hikerContactProjection,
       })
       .from(overdueNotificationsTable)
       .innerJoin(
@@ -70,11 +69,7 @@ export class OverdueNotificationRepository {
         destination: row.destination,
         expectedReturnAt: row.expectedReturnAt,
         emergencyContactPhone: row.emergencyContactPhone,
-        hiker: {
-          name: row.hikerName,
-          surname: row.hikerSurname,
-          phoneNumber: row.hikerPhoneNumber,
-        },
+        hiker: hikerContact(row),
       },
     }));
   }

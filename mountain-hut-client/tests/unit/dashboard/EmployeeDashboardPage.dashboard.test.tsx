@@ -110,10 +110,14 @@ describe('EmployeeDashboardPage', () => {
     expect(day('Friday 18 December 2026')).toHaveAttribute('aria-pressed', 'true')
     expect(within(details).getByRole('heading', { name: dayName('Friday 18 December 2026', true) })).toBeInTheDocument()
     expect(within(details).getByText('No slots on this day')).toBeInTheDocument()
-    expect(within(details).getByRole('link', { name: 'Create one in Manage slots' })).toHaveAttribute('href', '/employee/slots')
+    expect(within(details).getByRole('link', { name: 'Create a new slot for this day' }))
+      .toHaveAttribute('href', '/employee/slots?date=2026-12-18')
 
+    // MH-274: also on a day that already has slots
     await user.click(day('Wednesday 16 December 2026'))
     expect(within(details).getByText('T1 · 2/2 booked')).toBeInTheDocument()
+    expect(within(details).getByRole('link', { name: 'Create a new slot for this day' }))
+      .toHaveAttribute('href', '/employee/slots?date=2026-12-16')
   })
 
   it('moves to the next and previous months and back to today', async () => {
@@ -141,6 +145,35 @@ describe('EmployeeDashboardPage', () => {
     expect(screen.getByRole('heading', { name: 'December 2026' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: dayName('Tuesday 15 December 2026: Partly booked') }))
       .toHaveAttribute('aria-pressed', 'true')
+  })
+
+  // MH-274
+  it('moves with the arrow keys and goes back to today with T', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByRole('list', { name: 'Slots of the day' })
+    expect(screen.getByText(/previous or next month/)).toBeInTheDocument()
+
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByRole('heading', { name: 'January 2027' })).toBeInTheDocument()
+    await user.keyboard('{ArrowLeft}{ArrowLeft}')
+    expect(screen.getByRole('heading', { name: 'November 2026' })).toBeInTheDocument()
+    await user.keyboard('t')
+    expect(screen.getByRole('heading', { name: 'December 2026' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Week' }))
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByRole('heading', { name: '21 Dec – 27 Dec 2026' })).toBeInTheDocument()
+    expect(screen.getByText(/previous or next week/)).toBeInTheDocument()
+  })
+
+  it('ignores the shortcuts with a modifier key', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByRole('list', { name: 'Slots of the day' })
+
+    await user.keyboard('{Control>}{ArrowRight}{/Control}{Alt>}t{/Alt}')
+    expect(screen.getByRole('heading', { name: 'December 2026' })).toBeInTheDocument()
   })
 
   it('switches to the week view, with every slot of each day', async () => {
@@ -180,7 +213,7 @@ describe('EmployeeDashboardPage', () => {
     const details = screen.getByRole('region', { name: 'Selected day' })
     expect(within(details).getByText('Occupancy not available')).toBeInTheDocument()
     expect(within(details).queryByText('No slots on this day')).not.toBeInTheDocument()
-    expect(within(details).queryByRole('link', { name: 'Create one in Manage slots' })).not.toBeInTheDocument()
+    expect(within(details).queryByRole('link', { name: 'Create a new slot for this day' })).not.toBeInTheDocument()
     expect(screen.queryByText(/This month:/)).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Try again' }))
@@ -247,6 +280,24 @@ describe('EmployeeDashboardPage', () => {
     const shortcuts = screen.getByRole('navigation', { name: 'Shortcuts' })
     expect(within(shortcuts).getByRole('link', { name: /Manage slots/ })).toHaveAttribute('href', '/employee/slots')
     expect(within(shortcuts).getByRole('link', { name: /Manage menus/ })).toHaveAttribute('href', '/employee/menus')
-    expect(within(shortcuts).getByRole('link', { name: /New reservation/ })).toHaveAttribute('href', '/employee/reservations')
+    // MH-249: the reservations page opens on the picked day, today at first
+    expect(within(shortcuts).getByRole('link', { name: /Manage reservations/ })).toHaveAttribute(
+      'href',
+      '/employee/reservations?date=2026-12-15',
+    )
+  })
+
+  it('opens Manage reservations on the day picked in the calendar', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByRole('list', { name: 'Slots of the day' })
+
+    await user.click(day('Friday 18 December 2026'))
+
+    const shortcuts = screen.getByRole('navigation', { name: 'Shortcuts' })
+    expect(within(shortcuts).getByRole('link', { name: /Manage reservations/ })).toHaveAttribute(
+      'href',
+      '/employee/reservations?date=2026-12-18',
+    )
   })
 })

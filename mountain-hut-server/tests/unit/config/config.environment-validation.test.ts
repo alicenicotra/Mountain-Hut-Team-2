@@ -39,7 +39,7 @@ describe("config environment validation", () => {
     process.env.SESSION_SECRET = "a".repeat(32);
     process.env.SESSION_SALT = "1234567890123456";
 
-    const { env, mailConfig } = await import("../../../src/config.ts");
+    const { env, mailConfig } = await import("#src/config");
 
     expect(env.PORT).toBe(3000);
     expect(env.DB_FILE_NAME).toBe("file:local.db");
@@ -68,7 +68,7 @@ describe("config environment validation", () => {
       MAIL_REPLY_TO: "reply@example.test",
     });
 
-    const { env, mailConfig } = await import("../../../src/config.ts");
+    const { env, mailConfig } = await import("#src/config");
 
     expect(env).toMatchObject({
       PORT: 3100,
@@ -99,7 +99,7 @@ describe("config environment validation", () => {
       .spyOn(process, "exit")
       .mockImplementation(() => undefined as never);
 
-    await expect(import("../../../src/config.ts")).rejects.toThrow();
+    await expect(import("#src/config")).rejects.toThrow();
 
     expect(logError).toHaveBeenCalledWith(
       "Couldn't parse .env file: ",

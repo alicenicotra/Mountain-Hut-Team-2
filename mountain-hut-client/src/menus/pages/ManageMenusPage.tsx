@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createDish, createMenu, getDishes, getMenus, isMenuMockMode } from "../api/menus-api.ts";
 import DishForm from "../components/DishForm.tsx";
 import MenuEditor from "../components/MenuEditor.tsx";
@@ -6,7 +6,9 @@ import type { CreateDishRequest, Dish, Menu } from "../types/menu.ts";
 import PageHeader from "../../shared/components/PageHeader.tsx";
 import SectionTitle from "../../shared/components/SectionTitle.tsx";
 import Icon from "../../shared/components/Icon.tsx";
-import { primaryButton, sectionCard as card } from "../../shared/styles.ts";
+import { primaryButton, sectionCard as card, emptyNote } from "../../shared/styles.ts";
+import Spinner from "../../shared/components/Spinner.tsx";
+import Notice from "../../shared/components/Notice.tsx";
 
 export default function ManageMenusPage() {
   const [menus, setMenus] = useState<Menu[]>([]);
@@ -18,6 +20,9 @@ export default function ManageMenusPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showDishForm, setShowDishForm] = useState(false);
+  // Bumped by every "Define new dish" click, also when the form is already open
+  const [dishFormRequest, setDishFormRequest] = useState(0);
+  const dishFormRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -33,6 +38,15 @@ export default function ManageMenusPage() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [reload]);
+
+  // MH-274: the form opens below the editor, out of sight: bring it into view and start on its first field
+  useEffect(() => {
+    const box = dishFormRef.current;
+    if (dishFormRequest === 0 || !box) return;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    box.scrollIntoView?.({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    box.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+  }, [dishFormRequest]);
 
   const selectedMenu = menus.find((menu) => menu.id === selectedId) ?? null;
   const templates = menus.filter((menu) => menu.type === "TEMPLATE");
@@ -77,14 +91,13 @@ export default function ManageMenusPage() {
         </p>
       )}
       {notice && (
-        <p role="status" className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900 animate-pop-in">
-          <Icon name="check" className="w-5 h-5" />
+        <Notice tone="success" className="animate-pop-in">
           {notice}
-        </p>
+        </Notice>
       )}
       {loading ? (
         <p role="status" className={`${card} flex items-center gap-3 text-stone-500`}>
-          <span className="w-5 h-5 rounded-full border-2 border-green-600 border-t-transparent animate-spin" aria-hidden="true" />
+          <Spinner />
           Loading menus…
         </p>
       ) : loadError ? (
@@ -104,7 +117,7 @@ export default function ManageMenusPage() {
             <section aria-label="Default menus" className="space-y-4">
               <SectionTitle icon="book" title="Default menus" hint="Templates from the kitchen" />
               <div className="space-y-2">
-                {templates.length === 0 && <p className="rounded-xl border-2 border-dashed border-stone-300 px-4 py-4 text-center text-sm text-stone-500">No default menus yet</p>}
+                {templates.length === 0 && <p className={emptyNote}>No default menus yet</p>}
                 {templates.map((menu) => (
                   <button
                     key={menu.id}
@@ -124,7 +137,7 @@ export default function ManageMenusPage() {
             <section aria-label="Custom menus" className="space-y-4">
               <SectionTitle icon="pencil" title="Custom menus" hint="Your own versions" />
               <div className="space-y-2">
-                {custom.length === 0 && <p className="rounded-xl border-2 border-dashed border-stone-300 px-4 py-4 text-center text-sm text-stone-500">No custom menus yet</p>}
+                {custom.length === 0 && <p className={emptyNote}>No custom menus yet</p>}
                 {custom.map((menu) => (
                   <button
                     key={menu.id}
@@ -151,11 +164,18 @@ export default function ManageMenusPage() {
                 menu={selectedMenu}
                 dishes={dishes}
                 onSave={saveMenu}
-                onNewDish={() => { setShowDishForm(true); setNotice(null); }}
+                onNewDish={() => {
+                  setShowDishForm(true);
+                  setNotice(null);
+                  setDishFormRequest((count) => count + 1);
+                }}
               />
             </section>
             {showDishForm && (
-              <DishForm onCreate={saveDish} onClose={() => setShowDishForm(false)} />
+              // scroll-mt: not hidden under the fixed navbar
+              <div ref={dishFormRef} className="scroll-mt-20">
+                <DishForm onCreate={saveDish} onClose={() => setShowDishForm(false)} />
+              </div>
             )}
           </div>
         </div>

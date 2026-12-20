@@ -6,7 +6,7 @@ import {
   slotsOverlap,
   todayString,
   totalSeats,
-} from "../../../src/slots/slot-rules.ts";
+} from "#src/slots/slot-rules";
 
 describe("todayString", () => {
   afterEach(() => {
@@ -22,8 +22,12 @@ describe("todayString", () => {
   });
 
   it("uses the hut date regardless of the server timezone", () => {
-    expect(todayString(new Date("2026-11-05T23:30:00.000Z"))).toBe("2026-11-06");
-    expect(todayString(new Date("2026-11-06T22:30:00.000Z"))).toBe("2026-11-06");
+    expect(todayString(new Date("2026-11-05T23:30:00.000Z"))).toBe(
+      "2026-11-06",
+    );
+    expect(todayString(new Date("2026-11-06T22:30:00.000Z"))).toBe(
+      "2026-11-06",
+    );
   });
 
   it("uses the current date when no date is given", () => {
@@ -86,10 +90,16 @@ describe("slotsOverlap", () => {
 
   it("compares hours correctly thanks to the zero padding", () => {
     expect(
-      slotsOverlap({ from: "09:00", to: "10:00" }, { from: "10:00", to: "11:00" }),
+      slotsOverlap(
+        { from: "09:00", to: "10:00" },
+        { from: "10:00", to: "11:00" },
+      ),
     ).toBe(false);
     expect(
-      slotsOverlap({ from: "09:00", to: "12:00" }, { from: "10:00", to: "11:00" }),
+      slotsOverlap(
+        { from: "09:00", to: "12:00" },
+        { from: "10:00", to: "11:00" },
+      ),
     ).toBe(true);
   });
 
@@ -125,8 +135,12 @@ describe("totalSeats", () => {
 
 describe("currentTimeString & isPastSlot", () => {
   it("formats hut time as HH:MM regardless of the server timezone", () => {
-    expect(currentTimeString(new Date("2026-11-30T07:05:00.000Z"))).toBe("08:05");
-    expect(currentTimeString(new Date("2026-11-30T17:30:00.000Z"))).toBe("18:30");
+    expect(currentTimeString(new Date("2026-11-30T07:05:00.000Z"))).toBe(
+      "08:05",
+    );
+    expect(currentTimeString(new Date("2026-11-30T17:30:00.000Z"))).toBe(
+      "18:30",
+    );
   });
 
   it("blocks past dates and earlier times today, while allowing future times today", () => {

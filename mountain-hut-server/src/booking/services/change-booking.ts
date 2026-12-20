@@ -1,17 +1,31 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
-import { db } from "../../db/database.ts";
+import { requirePlacedBookingForActor } from "./booking-guards.ts";
 import {
-  allergensTable,
+  findBookingSlot,
+  findBookingUser,
+  findActiveBooking,
+  loadConfiguredTables,
+  nonCanceledReservation,
+  findReservationAllergens,
+} from "../repositories/booking-repository.ts";
+import { AllergenRepository } from "#src/menus/allergens/allergen-repository";
+import { and, eq, inArray } from "drizzle-orm";
+import {
   reservationAllergensTable,
   reservationsTable,
-  tableAvailabilityTable,
   tablesTable,
-  timeSlotTable,
-  usersTable,
 } from "../../db/schema.ts";
-import { allocateTables, type FreeTable } from "../rules/allocation.ts";
+import { describeBookingChanges } from "../rules/booking-changes.ts";
+import { allocateTables } from "../rules/allocation.ts";
+import {
+  findWaitingListRequest,
+  loadActiveOfferHolds,
+} from "../../waiting-list/waiting-list-capacity.ts";
+import { withOfferTransaction } from "../../waiting-list/offer-engine.ts";
+import { calculateFreeTables } from "../rules/free-tables.ts";
 import { BookingError } from "./booking.ts";
+import { hutSlotStartMs } from "../rules/booking-rules.ts";
 import { isBookingChangeAllowed } from "../rules/change-rules.ts";
+import type { BookingListItem } from "../schemas/list-booking-schemas.ts";
 
 export interface ChangeBookingInput {
   bookingId: number;
@@ -21,6 +35,8 @@ export interface ChangeBookingInput {
   slotId?: number;
   partySize?: number;
   description?: string | null;
+  /** Replaces the booking's allergens; [] clears them, undefined keeps them. */
+  allergenIds?: number[];
 }
 
 /**
@@ -37,192 +53,299 @@ export async function changeBooking(input: ChangeBookingInput) {
 }
 
 // Return the committed booking and its slot snapshot to the notification route.
-// Keep the original public service/HTTP response unchanged.
 export async function changeBookingWithDetails(input: ChangeBookingInput) {
   const { bookingId, userId } = input;
 
-  return db.transaction(async (tx) => {
-    const [user] = await tx.select().from(usersTable)
-      .where(eq(usersTable.id, userId)).limit(1);
-    if (!user) throw new BookingError(404, "User not found");
-    if (user.type !== "HIKER") {
-      throw new BookingError(403, "Only hikers can change bookings");
-    }
-
-    const [selected] = await tx.select().from(reservationsTable)
-      .where(eq(reservationsTable.id, bookingId)).limit(1);
-    // Do not disclose another hiker's booking, including its status or slot.
-    if (!selected || selected.userId !== userId) {
-      throw new BookingError(404, "Booking not found");
-    }
-    if (selected.status !== "PLACED") {
-      throw new BookingError(409, "Only placed bookings may be changed");
-    }
-
-    const originalRows = await tx.select().from(reservationsTable)
-      .where(and(
-        eq(reservationsTable.userId, userId),
-        eq(reservationsTable.slotId, selected.slotId),
-        eq(reservationsTable.status, "PLACED"),
-      ));
-
-    const allergenRows = await tx.select({ name: allergensTable.name })
-      .from(reservationAllergensTable)
-      .innerJoin(allergensTable, eq(reservationAllergensTable.allergenId, allergensTable.id))
-      .where(inArray(
-        reservationAllergensTable.reservationId,
-        originalRows.map((row) => row.id),
-      ));
-    const allergens = [...new Set(allergenRows.map((row) => row.name))];
-
-    const originalCreatedAt = originalRows
-      .map((row) => row.createdAt)
-      .sort()[0];
-    const now = new Date();
-    const [originalSlot] = await tx.select().from(timeSlotTable)
-      .where(eq(timeSlotTable.id, selected.slotId)).limit(1);
-    if (!originalSlot) throw new BookingError(404, "Original time slot not found");
-    if (!isBookingChangeAllowed(originalSlot.date, originalSlot.from, now)) {
-      throw new BookingError(409, "Changes require at least 48 hours before the original slot");
-    }
-
-    const slotId = input.slotId ?? selected.slotId;
-    const partySize = input.partySize ?? originalRows.reduce(
-      (sum, row) => sum + row.partySize, 0,
-    );
-
-    const [slot] = await tx.select().from(timeSlotTable)
-      .where(eq(timeSlotTable.id, slotId)).limit(1);
-    if (!slot) throw new BookingError(404, "Time slot not found");
-    if (!isBookingChangeAllowed(slot.date, slot.from, now)) {
-      throw new BookingError(409, "Changes require at least 48 hours before the new slot");
-    }
-
-    // A hiker must still have at most one active booking for the target slot.
-    if (slotId !== selected.slotId) {
-      const [duplicate] = await tx.select({ id: reservationsTable.id })
-        .from(reservationsTable)
-        .where(and(
-          eq(reservationsTable.userId, userId),
-          eq(reservationsTable.slotId, slotId),
-          ne(reservationsTable.status, "CANCELED"),
-        ))
-        .limit(1);
-      if (duplicate) {
-        throw new BookingError(409, "You already have a booking for this time slot");
-      }
-    }
-
-    const configuredTables = await tx.select({
-      tableId: tablesTable.id,
-      code: tablesTable.code,
-      seats: tablesTable.seats,
-    })
-      .from(tableAvailabilityTable)
-      .innerJoin(tablesTable, eq(tableAvailabilityTable.tableId, tablesTable.id))
-      .where(eq(tableAvailabilityTable.slotId, slotId));
-
-    const activeReservations = await tx.select({
-      id: reservationsTable.id,
-      tableId: reservationsTable.tableId,
-      partySize: reservationsTable.partySize,
-    })
-      .from(reservationsTable)
-      .where(and(
-        eq(reservationsTable.slotId, slotId),
-        ne(reservationsTable.status, "CANCELED"),
-      ));
-
-    // Reallocate our own seats when editing the original slot; avoid counting
-    // them as occupied while still counting everybody else's reservations.
-    const originalIds = new Set(originalRows.map((row) => row.id));
-    const occupied = new Map<number, number>();
-    for (const reservation of activeReservations) {
-      if (slotId === selected.slotId && originalIds.has(reservation.id)) continue;
-      occupied.set(
-        reservation.tableId,
-        (occupied.get(reservation.tableId) ?? 0) + reservation.partySize,
-      );
-    }
-
-    const freeTables: FreeTable[] = configuredTables.map((table) => ({
-      tableId: table.tableId,
-      code: table.code,
-      freeSeats: Math.max(0, table.seats - (occupied.get(table.tableId) ?? 0)),
-    }));
-    const allocation = allocateTables(freeTables, partySize);
-    if (!allocation) {
-      throw new BookingError(409, "Not enough available seats for this time slot");
-    }
-
-    const description = input.description === undefined
-      ? selected.description
-      : input.description?.trim() || null;
-
-    // Preserve the ID used in the PATCH URL, and reuse other IDs if possible.
-    const orderedRows = [
-      selected,
-      ...originalRows.filter((row) => row.id !== selected.id).sort((a, b) => a.id - b.id),
-    ];
-    const changed: Array<{ id: number; tableId: number; seats: number }> = [];
-
-    for (let index = 0; index < allocation.length; index++) {
-      const assignment = allocation[index];
-      if (index < orderedRows.length) {
-        const [row] = await tx.update(reservationsTable)
-          .set({ slotId, tableId: assignment.tableId, partySize: assignment.seats, description })
-          .where(eq(reservationsTable.id, orderedRows[index].id))
-          .returning({
-            id: reservationsTable.id,
-            tableId: reservationsTable.tableId,
-            seats: reservationsTable.partySize,
-          });
-        changed.push(row);
-      } else {
-        const [row] = await tx.insert(reservationsTable)
-          .values({
-            userId,
-            slotId,
-            tableId: assignment.tableId,
-            partySize: assignment.seats,
-            createdAt: originalCreatedAt,
-            status: "PLACED",
-            description,
-          })
-          .returning({
-            id: reservationsTable.id,
-            tableId: reservationsTable.tableId,
-            seats: reservationsTable.partySize,
-          });
-        changed.push(row);
-      }
-    }
-
-    for (const staleRow of orderedRows.slice(allocation.length)) {
-      await tx.delete(reservationsTable).where(eq(reservationsTable.id, staleRow.id));
-    }
-
-    const hasChanges = slotId !== selected.slotId ||
-      partySize !== originalRows.reduce((sum, row) => sum + row.partySize, 0) ||
-      description !== selected.description;
-
-    return {
-      hasChanges,
-      slot: { date: slot.date, from: slot.from, to: slot.to },
-      allergens,
-      booking: {
-        bookingId,
-        status: "PLACED" as const,
+  return withOfferTransaction(
+    async (tx, reconcile) => {
+      const { isStaff, selected } = await requirePlacedBookingForActor(
+        tx,
         userId,
-        slotId,
+        bookingId,
+      );
+      const ownerId = selected.userId;
+      const owner = await findBookingUser(tx, ownerId);
+      if (!owner) throw new BookingError(404, "User not found");
+
+      const originalRows = await tx
+        .select()
+        .from(reservationsTable)
+        .where(
+          and(
+            eq(reservationsTable.userId, ownerId),
+            eq(reservationsTable.slotId, selected.slotId),
+            eq(reservationsTable.status, "PLACED"),
+          ),
+        );
+
+      // Every table row repeats the booking's allergens: keep each one once.
+      const originalAllergens = [
+        ...new Map(
+          (
+            await findReservationAllergens(
+              tx,
+              originalRows.map((row) => row.id),
+            )
+          ).map(({ id, name }) => [id, { id, name }]),
+        ).values(),
+      ];
+
+      const originalTables = await tx
+        .select({ code: tablesTable.code })
+        .from(tablesTable)
+        .where(
+          inArray(
+            tablesTable.id,
+            originalRows.map((row) => row.tableId),
+          ),
+        );
+
+      const originalCreatedAt = originalRows
+        .map((row) => row.createdAt)
+        .sort()[0];
+      const now = new Date();
+      const originalSlot = await findBookingSlot(tx, selected.slotId);
+      if (!originalSlot)
+        throw new BookingError(404, "Original time slot not found");
+      if (isStaff) {
+        if (
+          now.getTime() >= hutSlotStartMs(originalSlot.date, originalSlot.from)
+        ) {
+          throw new BookingError(409, "Time slot has already started");
+        }
+      } else if (
+        !isBookingChangeAllowed(originalSlot.date, originalSlot.from, now)
+      ) {
+        throw new BookingError(
+          409,
+          "Changes require at least 48 hours before the original slot",
+        );
+      }
+
+      const slotId = input.slotId ?? selected.slotId;
+      const partySize =
+        input.partySize ??
+        originalRows.reduce((sum, row) => sum + row.partySize, 0);
+
+      const slot = await findBookingSlot(tx, slotId);
+      if (!slot) throw new BookingError(404, "Time slot not found");
+      if (isStaff) {
+        if (now.getTime() >= hutSlotStartMs(slot.date, slot.from)) {
+          throw new BookingError(409, "Time slot has already started");
+        }
+      } else if (!isBookingChangeAllowed(slot.date, slot.from, now)) {
+        throw new BookingError(
+          409,
+          "Changes require at least 48 hours before the new slot",
+        );
+      }
+
+      // A hiker must still have at most one active booking for the target slot.
+      if (slotId !== selected.slotId) {
+        const duplicate = await findActiveBooking(tx, ownerId, slotId);
+        if (duplicate) {
+          throw new BookingError(
+            409,
+            isStaff
+              ? "Hiker already has a booking for this time slot"
+              : "You already have a booking for this time slot",
+          );
+        }
+      }
+
+      await reconcile(slotId, now);
+
+      const waitingRequest = await findWaitingListRequest(
+        tx, ownerId, slotId,
+      );
+
+      if (waitingRequest) {
+        const message = waitingRequest.status === "OFFERED"
+          ? (isStaff
+            ? "This hiker already has a pending waiting list offer for this time slot"
+            : "You already have a waiting list offer for this time slot. Accept it in My bookings")
+          : (isStaff
+            ? "This hiker already has a waiting list request for this time slot"
+            : "You already have a waiting list request for this time slot");
+
+        throw new BookingError(409, message);
+      }
+
+      const configuredTables = await loadConfiguredTables(tx, slotId);
+
+      const activeReservations = await tx
+        .select({
+          id: reservationsTable.id,
+          tableId: reservationsTable.tableId,
+          partySize: reservationsTable.partySize,
+        })
+        .from(reservationsTable)
+        .where(
+          and(eq(reservationsTable.slotId, slotId), nonCanceledReservation()),
+        );
+
+      // Reallocate our own seats when editing the original slot; avoid counting
+      // them as occupied while still counting everybody else's reservations.
+      const originalIds = new Set(originalRows.map((row) => row.id));
+      const holds = await loadActiveOfferHolds(tx, [slotId], now);
+      const freeTables = calculateFreeTables(configuredTables, [
+        ...activeReservations.filter(
+          (reservation) =>
+            slotId !== selected.slotId || !originalIds.has(reservation.id),
+        ),
+        ...holds,
+      ]);
+      const allocation = allocateTables(freeTables, partySize);
+      if (!allocation) {
+        throw new BookingError(
+          409,
+          "Not enough available seats for this time slot",
+        );
+      }
+
+      const description =
+        input.description === undefined
+          ? selected.description
+          : input.description?.trim() || null;
+
+      let allergens = originalAllergens;
+      if (input.allergenIds !== undefined) {
+        const allergenIds = [...new Set(input.allergenIds)];
+        allergens =
+          allergenIds.length > 0
+            ? await AllergenRepository.findByIds(allergenIds, tx)
+            : [];
+        if (allergens.length !== allergenIds.length) {
+          throw new BookingError(400, "One or more allergen IDs are invalid");
+        }
+        allergens.sort((a, b) => a.id - b.id);
+      }
+
+      // Preserve the ID used in the PATCH URL, and reuse other IDs if possible.
+      const orderedRows = [
+        selected,
+        ...originalRows
+          .filter((row) => row.id !== selected.id)
+          .sort((a, b) => a.id - b.id),
+      ];
+
+      const bookingRowIds: number[] = [];
+      for (let index = 0; index < allocation.length; index++) {
+        const assignment = allocation[index];
+        if (index < orderedRows.length) {
+          await tx
+            .update(reservationsTable)
+            .set({
+              slotId,
+              tableId: assignment.tableId,
+              partySize: assignment.seats,
+              description,
+            })
+            .where(eq(reservationsTable.id, orderedRows[index].id));
+          bookingRowIds.push(orderedRows[index].id);
+        } else {
+          const [inserted] = await tx
+            .insert(reservationsTable)
+            .values({
+              userId: ownerId,
+              slotId,
+              tableId: assignment.tableId,
+              partySize: assignment.seats,
+              createdAt: originalCreatedAt,
+              status: "PLACED",
+              description,
+            })
+            .returning({ id: reservationsTable.id });
+          bookingRowIds.push(inserted.id);
+        }
+      }
+
+      for (const staleRow of orderedRows.slice(allocation.length)) {
+        await tx
+          .delete(reservationsTable)
+          .where(eq(reservationsTable.id, staleRow.id));
+      }
+
+      // Keep the same allergens on every table row, including new ones.
+      await tx
+        .delete(reservationAllergensTable)
+        .where(inArray(reservationAllergensTable.reservationId, bookingRowIds));
+      if (allergens.length > 0) {
+        await tx.insert(reservationAllergensTable).values(
+          bookingRowIds.flatMap((reservationId) =>
+            allergens.map(({ id }) => ({ reservationId, allergenId: id })),
+          ),
+        );
+      }
+
+      // Moving a booking or reducing its party can release seats.
+      await reconcile(selected.slotId, new Date());
+
+      const allergensChanged =
+        allergens.length !== originalAllergens.length ||
+        allergens.some(({ id }) => !originalAllergens.some((a) => a.id === id));
+
+      const hasChanges =
+        slotId !== selected.slotId ||
+        partySize !==
+          originalRows.reduce((sum, row) => sum + row.partySize, 0) ||
+        description !== selected.description ||
+        allergensChanged;
+
+      const booking: BookingListItem = {
+        bookingId,
+        status: "PLACED",
         partySize,
         description,
-        reservations: changed.map((row) => ({
-          reservationId: row.id,
-          tableId: row.tableId,
-          seats: row.seats,
+        allergens,
+        date: slot.date,
+        slot: {
+          id: slot.id,
+          from: slot.from,
+          to: slot.to,
+        },
+        hiker: {
+          id: owner.id,
+          name: owner.name,
+          surname: owner.surname ?? null,
+          phoneNumber: owner.phoneNumber ?? null,
+          email: owner.email ?? null,
+        },
+        tables: allocation.map((assignment) => ({
+          id: assignment.tableId,
+          code: assignment.code,
+          seats: assignment.seats,
         })),
-      },
-    };
-  }, { behavior: "immediate" });
+      };
+
+      const changes = describeBookingChanges(
+        {
+          date: originalSlot.date,
+          from: originalSlot.from,
+          to: originalSlot.to,
+          partySize: originalRows.reduce((sum, row) => sum + row.partySize, 0),
+          tableCodes: originalTables.map((table) => table.code),
+          description: selected.description,
+          allergens: originalAllergens.map((allergen) => allergen.name),
+        },
+        {
+          date: slot.date,
+          from: slot.from,
+          to: slot.to,
+          partySize,
+          tableCodes: allocation.map((assignment) => assignment.code),
+          description,
+          allergens: allergens.map((allergen) => allergen.name),
+        },
+      );
+
+      return {
+        hasChanges,
+        changes,
+        slot: { date: slot.date, from: slot.from, to: slot.to },
+        allergens: allergens.map((allergen) => allergen.name),
+        booking,
+      };
+    },
+  );
 }

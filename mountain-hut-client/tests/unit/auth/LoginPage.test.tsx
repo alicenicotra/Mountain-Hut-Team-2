@@ -37,6 +37,27 @@ describe("LoginPage", () => {
     );
   }
 
+  it("toggles password visibility without changing its value or submitting", async () => {
+    const user = userEvent.setup();
+    renderLogin();
+
+    const password = screen.getByLabelText(/Password/i);
+
+    expect(password).toHaveAttribute("type", "password");
+    await user.type(password, "pass1234");
+
+    await user.click(screen.getByRole("button", { name: "Show password" }));
+
+    expect(password).toHaveAttribute("type", "text");
+    expect(password).toHaveValue("pass1234");
+
+    await user.click(screen.getByRole("button", { name: "Hide password" }));
+
+    expect(password).toHaveAttribute("type", "password");
+    expect(password).toHaveValue("pass1234");
+    expect(loginMock).not.toHaveBeenCalled();
+  });
+
   it("shows validation error when submitting empty credentials", async () => {
     const user = userEvent.setup();
     renderLogin();

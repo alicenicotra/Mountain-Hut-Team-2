@@ -1,17 +1,13 @@
 import { z } from "zod";
-import { emailField, nameField, phoneField, phoneFormat } from "../shared/fields.ts";
+import { emailField, passwordField, accountProfileFields } from "../shared/fields.ts";
 
 //
 // REGISTRATION
 //
 export const registerSchema = z.object({
   email: emailField,
-  password: z.string().min(8, "Password must be at least 8 characters long"),
-  name: nameField("Name"),
-  surname: nameField("Surname"),
-  phoneNumber: phoneField,
-  notes: z.string().optional(),
-  emergencyContact: phoneFormat.optional(),
+  password: passwordField,
+  ...accountProfileFields,
 });
 
 export type RegisterInput = z.infer<typeof registerSchema>;
@@ -40,7 +36,7 @@ export const forgotPasswordSchema = z.object({
 
 export const resetPasswordSchema = z.object({
   token: z.string().min(1, "Reset token is required"),
-  newPassword: z.string().min(8, "Password must be at least 8 characters long"),
+  newPassword: passwordField,
 });
 
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;

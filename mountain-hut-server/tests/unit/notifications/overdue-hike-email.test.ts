@@ -7,12 +7,12 @@ import {
   scheduledNotificationDeliveriesTable,
   scheduledNotificationsTable,
   usersTable,
-} from "../../../src/db/schema.ts";
-import { buildOverdueNotificationJobs } from "../../../src/hikes/overdue-notifications.ts";
-import type { EmailSender } from "../../../src/notifications/sender.ts";
+} from "#src/db/schema";
+import { buildOverdueNotificationJobs } from "#src/hikes/overdue-notifications";
+import type { EmailSender } from "#src/notifications/sender";
 import { resetTestDatabase } from "../../test-database.ts";
 
-vi.mock("../../../src/db/database.ts", async () => {
+vi.mock("#src/db/database", async () => {
   const { createIsolatedTestDatabase } = await import("../../test-database.ts");
   const { db, client, cleanup } = createIsolatedTestDatabase();
   return { db, __testClient: client, __testCleanup: cleanup };
@@ -22,14 +22,13 @@ const {
   db,
   __testClient: client,
   __testCleanup: cleanup,
-} = (await import("../../../src/db/database.ts")) as unknown as {
-  db: typeof import("../../../src/db/database.ts")["db"];
+} = (await import("#src/db/database")) as unknown as {
+  db: (typeof import("#src/db/database"))["db"];
   __testClient: Client;
   __testCleanup: () => void;
 };
-const { renderOverdueHikeEmail, sendOverdueHikeEmail } = await import(
-  "../../../src/notifications/overdue-hike-email.ts"
-);
+const { renderOverdueHikeEmail, sendOverdueHikeEmail } =
+  await import("#src/notifications/overdue-hike-email");
 
 const details = {
   hikeId: 42,
@@ -93,13 +92,10 @@ beforeEach(async () => {
       type: "WARDEN",
     },
   ]);
-  const [insertedHike] = await db
-    .insert(hikesTable)
-    .values(hike)
-    .returning({
-      id: hikesTable.id,
-      expectedReturnAt: hikesTable.expectedReturnAt,
-    });
+  const [insertedHike] = await db.insert(hikesTable).values(hike).returning({
+    id: hikesTable.id,
+    expectedReturnAt: hikesTable.expectedReturnAt,
+  });
   await db
     .insert(scheduledNotificationsTable)
     .values(
@@ -126,7 +122,9 @@ describe("overdue hike email", () => {
     expect(email.text).toContain("Emergency contact phone: +390009876543");
     expect(email.text).toContain("Destination: Monviso <summit>");
     expect(email.text).toContain("Route: Via Chiaretto & the east ridge");
-    expect(email.text).toContain("Intermediate points: Lago Chiaretto, Viso Mozzo");
+    expect(email.text).toContain(
+      "Intermediate points: Lago Chiaretto, Viso Mozzo",
+    );
     expect(email.text).toContain("Overdue threshold: 4 hours");
     expect(email.html).toContain("Alex &lt;script&gt; O'Neil &amp; Rossi");
     expect(email.html).toContain("Monviso &lt;summit&gt;");
@@ -179,9 +177,7 @@ describe("overdue hike email", () => {
   );
 
   it("fails explicitly when no WARDEN email addresses are available", async () => {
-    await db
-      .delete(usersTable)
-      .where(eq(usersTable.type, "WARDEN"));
+    await db.delete(usersTable).where(eq(usersTable.type, "WARDEN"));
     const sender: EmailSender = { send: vi.fn() };
 
     await expect(sendOverdueHikeEmail(1, 1, sender)).rejects.toThrow(

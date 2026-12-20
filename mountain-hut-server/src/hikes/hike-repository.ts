@@ -1,3 +1,4 @@
+import { hikerContact, hikerContactProjection } from "./hiker-contact.ts";
 import {
   and,
   asc,
@@ -121,9 +122,7 @@ export class HikeRepository {
         partySize: hikesTable.partySize,
         createdAt: hikesTable.createdAt,
         completedAt: hikesTable.completedAt,
-        hikerName: usersTable.name,
-        hikerSurname: usersTable.surname,
-        hikerPhoneNumber: usersTable.phoneNumber,
+        ...hikerContactProjection,
       })
       .from(hikesTable)
       .innerJoin(usersTable, eq(hikesTable.userId, usersTable.id))
@@ -133,11 +132,7 @@ export class HikeRepository {
     return rows.map(
       ({ hikerName, hikerSurname, hikerPhoneNumber, ...hike }) => ({
         ...hike,
-        hiker: {
-          name: hikerName,
-          surname: hikerSurname,
-          phoneNumber: hikerPhoneNumber,
-        },
+        hiker: hikerContact({ hikerName, hikerSurname, hikerPhoneNumber }),
       }),
     );
   }

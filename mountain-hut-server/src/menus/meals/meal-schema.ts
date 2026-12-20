@@ -1,28 +1,21 @@
+import { allergenSchema } from "#src/menus/allergens/allergen-schema";
+import { dishSchema } from "#src/menus/dishes/dish-schema";
 import { z } from "zod";
-import { DISH_TYPE, MENU_TYPES } from "#src/db/schema";
+import { MENU_TYPES } from "#src/db/schema";
 
 export const mealQuerySchema = z.object({
   date: z.iso.date(),
 });
 
-const mealAllergenSchema = z.object({
-  id: z.number().int(),
-  name: z.string(),
-});
-
-const mealDishSchema = z.object({
-  id: z.number().int(),
-  name: z.string(),
-  description: z.string().nullable(),
-  course: z.enum(DISH_TYPE),
-  allergens: z.array(mealAllergenSchema),
+const mealDishSchema = dishSchema.extend({
+  allergens: z.array(allergenSchema),
 });
 
 const mealMenuSchema = z.object({
   id: z.number().int(),
   name: z.string(),
   type: z.enum(MENU_TYPES),
-  allergens: z.array(mealAllergenSchema),
+  allergens: z.array(allergenSchema),
   dishes: z.array(mealDishSchema),
 });
 

@@ -1,4 +1,6 @@
-import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
+import { coercedPositiveIdField } from "#src/shared/fields";
+import { sendRouteError, sendValidationError } from "#src/shared/errors";
+import type { FastifyPluginAsync } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 
@@ -43,7 +45,7 @@ const createSlotSchema = z
     path: ["menuIds"],
   });
 
-const slotParamsSchema = z.object({ id: z.coerce.number().int().positive() });
+const slotParamsSchema = z.object({ id: coercedPositiveIdField });
 
 const copyWeekSchema = z
   .object({
@@ -52,19 +54,6 @@ const copyWeekSchema = z
     weeks: z.number().int().min(1).max(12).default(1),
   })
   .strict();
-
-function sendError(
-  request: FastifyRequest,
-  reply: FastifyReply,
-  error: unknown,
-) {
-  if (error instanceof SlotError) {
-    return reply.status(error.statusCode).send({ error: error.message });
-  }
-
-  request.log.error(error);
-  return reply.status(500).send({ error: "Internal server error" });
-}
 
 export const slotRoutes: FastifyPluginAsync = async (server) => {
   const typed = server.withTypeProvider<ZodTypeProvider>();
@@ -102,17 +91,14 @@ export const slotRoutes: FastifyPluginAsync = async (server) => {
       const parsed = createTableSchema.safeParse(request.body);
 
       if (!parsed.success) {
-        return reply.status(400).send({
-          error: "Invalid request body",
-          details: parsed.error.issues,
-        });
+        return sendValidationError(reply, "Invalid request body", parsed.error.issues);
       }
 
       try {
         const table = await createTable(parsed.data);
         return reply.status(201).send(table);
       } catch (error) {
-        return sendError(request, reply, error);
+        return sendRouteError(request, reply, error, SlotError);
       }
     },
   );
@@ -158,15 +144,12 @@ Copies slot times and existing table associations from a Monday-Sunday source we
     async (request, reply) => {
       const parsed = copyWeekSchema.safeParse(request.body);
       if (!parsed.success) {
-        return reply.status(400).send({
-          error: "Invalid request body",
-          details: parsed.error.issues,
-        });
+        return sendValidationError(reply, "Invalid request body", parsed.error.issues);
       }
       try {
         return reply.status(201).send(await copyWeeklySchedule(parsed.data));
       } catch (error) {
-        return sendError(request, reply, error);
+        return sendRouteError(request, reply, error, SlotError);
       }
     },
   );
@@ -189,16 +172,13 @@ Copies slot times and existing table associations from a Monday-Sunday source we
       const parsed = slotParamsSchema.safeParse(request.params);
 
       if (!parsed.success) {
-        return reply.status(400).send({
-          error: "Invalid path parameters",
-          details: parsed.error.issues,
-        });
+        return sendValidationError(reply, "Invalid path parameters", parsed.error.issues);
       }
 
       try {
         return await getSlot(parsed.data.id);
       } catch (error) {
-        return sendError(request, reply, error);
+        return sendRouteError(request, reply, error, SlotError);
       }
     },
   );
@@ -224,17 +204,14 @@ Copies slot times and existing table associations from a Monday-Sunday source we
       const parsed = createSlotSchema.safeParse(request.body);
 
       if (!parsed.success) {
-        return reply.status(400).send({
-          error: "Invalid request body",
-          details: parsed.error.issues,
-        });
+        return sendValidationError(reply, "Invalid request body", parsed.error.issues);
       }
 
       try {
         const slot = await createSlot(parsed.data);
         return reply.status(201).send(slot);
       } catch (error) {
-        return sendError(request, reply, error);
+        return sendRouteError(request, reply, error, SlotError);
       }
     },
   );

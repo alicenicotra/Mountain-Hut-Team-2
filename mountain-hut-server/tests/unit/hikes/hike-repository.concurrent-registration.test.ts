@@ -6,23 +6,26 @@ import {
   hikesTable,
   scheduledNotificationsTable,
   usersTable,
-} from "../../../src/db/schema.ts";
-import { buildOverdueNotificationJobs } from "../../../src/hikes/overdue-notifications.ts";
+} from "#src/db/schema";
+import { buildOverdueNotificationJobs } from "#src/hikes/overdue-notifications";
 import { resetTestDatabase } from "../../test-database.ts";
 
-vi.mock("../../../src/db/database.ts", async () => {
+vi.mock("#src/db/database", async () => {
   const { createIsolatedTestDatabase } = await import("../../test-database.ts");
   const { db, client, cleanup } = createIsolatedTestDatabase();
   return { db, __testClient: client, __testCleanup: cleanup };
 });
 
-const { db, __testClient: client, __testCleanup: cleanup } =
-  (await import("../../../src/db/database.ts")) as unknown as {
-    db: typeof import("../../../src/db/database.ts")["db"];
-    __testClient: Client;
-    __testCleanup: () => void;
-  };
-const { HikeRepository } = await import("../../../src/hikes/hike-repository.ts");
+const {
+  db,
+  __testClient: client,
+  __testCleanup: cleanup,
+} = (await import("#src/db/database")) as unknown as {
+  db: (typeof import("#src/db/database"))["db"];
+  __testClient: Client;
+  __testCleanup: () => void;
+};
+const { HikeRepository } = await import("#src/hikes/hike-repository");
 
 const HIKERS = 8;
 const HOUR = 60 * 60 * 1000;
@@ -76,7 +79,9 @@ async function jobsOf(hikeId: number) {
 describe("registering hikes at the same moment", () => {
   it("saves every hike, each with its own five overdue jobs", async () => {
     const hikes = await Promise.all(
-      Array.from({ length: HIKERS }, (_, i) => HikeRepository.registerHike(i + 1, input(i))),
+      Array.from({ length: HIKERS }, (_, i) =>
+        HikeRepository.registerHike(i + 1, input(i)),
+      ),
     );
 
     expect(await db.select().from(hikesTable)).toHaveLength(HIKERS);
@@ -84,7 +89,11 @@ describe("registering hikes at the same moment", () => {
       expect(hike).toMatchObject({ userId: i + 1, destination: `Peak ${i}` });
       expect(await jobsOf(hike.id)).toEqual(
         buildOverdueNotificationJobs(hike.id, input(i).expectedReturnAt).map(
-          ({ sequenceNumber, fireAt, status }) => ({ sequenceNumber, fireAt, status }),
+          ({ sequenceNumber, fireAt, status }) => ({
+            sequenceNumber,
+            fireAt,
+            status,
+          }),
         ),
       );
     }
@@ -101,7 +110,11 @@ describe("registering hikes at the same moment", () => {
         .where(eq(scheduledNotificationsTable.hikeId, first.id)),
     ]);
 
-    expect((await jobsOf(second.id)).map((job) => job.status)).toEqual(Array(5).fill("PENDING"));
-    expect((await jobsOf(first.id)).map((job) => job.status)).toEqual(Array(5).fill("SENT"));
+    expect((await jobsOf(second.id)).map((job) => job.status)).toEqual(
+      Array(5).fill("PENDING"),
+    );
+    expect((await jobsOf(first.id)).map((job) => job.status)).toEqual(
+      Array(5).fill("SENT"),
+    );
   });
 });

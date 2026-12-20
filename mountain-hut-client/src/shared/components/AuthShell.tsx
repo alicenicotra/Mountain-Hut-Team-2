@@ -20,9 +20,9 @@ interface AuthShellProps {
 
 export default function AuthShell({ badge, title, subtitle, children, footer, width = "md" }: AuthShellProps) {
   return (
-    // Fills the screen, navbar included, so the photo shows through the frosted navbar.
-    // Only scrolls on its own when the content is taller than the screen.
-    <div className="fixed inset-0 z-10 overflow-y-auto pt-14">
+    // The photo fills the screen, navbar included, so it shows through the frosted navbar.
+    // The content scrolls with the page, so the footer stays at the bottom as on the home (MH-274)
+    <>
       <div className="fixed inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
         <img
           src={backgroundImage}
@@ -35,7 +35,7 @@ export default function AuthShell({ badge, title, subtitle, children, footer, wi
         />
       </div>
 
-      <section className="relative min-h-full flex items-center justify-center px-4 pt-6 pb-20">
+      <section className="relative z-10 flex-1 flex items-center justify-center">
         <div className={`w-full ${widths[width]}`}>
           <div className="text-center text-white mb-4 space-y-2">
             <span className="inline-block px-3 py-1 text-xs font-semibold uppercase tracking-wider text-stone-200 bg-white/20 backdrop-blur-xs rounded-full border border-white/30 shadow-sm">
@@ -54,6 +54,6 @@ export default function AuthShell({ badge, title, subtitle, children, footer, wi
           {footer && <div className="mt-4 text-center text-sm text-stone-200">{footer}</div>}
         </div>
       </section>
-    </div>
+    </>
   );
 }

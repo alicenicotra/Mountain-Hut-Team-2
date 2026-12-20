@@ -25,12 +25,11 @@ import {
   SUGGESTED_ROUTES,
   type SuggestedRoute,
 } from "../utils/suggested-routes.ts";
+import Notice from "../../shared/components/Notice.tsx";
+import { largePrimaryButton } from "../../shared/styles.ts";
 
 const HOUR_MS = 60 * 60 * 1000;
 const RETURN_PRESETS = [3, 5, 8, 12]; // hours after departure
-
-const primaryButton =
-  "w-full inline-flex items-center justify-center gap-2 px-7 py-3 text-base font-semibold text-white bg-green-600 hover:bg-green-500 active:bg-green-700 rounded-xl shadow-lg transition-all hover:shadow-xl active:scale-[0.99] disabled:opacity-50 cursor-pointer";
 
 const inputClass =
   "w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-base text-stone-900 shadow-xs placeholder:text-stone-400 transition-colors hover:border-green-600 focus:border-green-600 focus:outline-hidden focus:ring-2 focus:ring-green-600/30";
@@ -329,23 +328,18 @@ export default function RegisterHikePage() {
               )}
 
               {reversed && (
-                <p className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">
-                  <Icon name="warning" className="w-5 h-5" />
+                <Notice tone="warning">
                   The expected return must be after the departure.
-                </p>
+                </Notice>
               )}
 
               {formError && (
-                <div
-                  role="alert"
-                  className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
-                >
-                  <Icon name="warning" className="w-5 h-5" />
+                <Notice>
                   {formError}
-                </div>
+                </Notice>
               )}
 
-              <button type="submit" disabled={submitting} className={primaryButton}>
+              <button type="submit" disabled={submitting} className={largePrimaryButton}>
                 <Icon name="shield" className="w-5 h-5" />
                 {submitting ? "Registering…" : "Register hike"}
               </button>

@@ -38,52 +38,36 @@ const queriesSent = (fetchMock: ReturnType<typeof stubApi>) =>
     return `${parsed.pathname}${parsed.search}`
   })
 
-// MH-07: a hiker can be matched by name, phone or email
+// MH-07: a hiker can be matched by name, phone or email.
+// MH-274: also while typing ("gi" finds Giulia), so the whole text goes to the API in q
 describe('searchHikers', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
 
   it.each([
-    ['an email', 'mario.rossi@example.com', ['/api/v1/users?email=mario.rossi%40example.com']],
-    ['a phone number', '+39 333 1234567', ['/api/v1/users?phoneNumber=%2B393331234567']],
-    ['a phone number without prefix', '3331234567', ['/api/v1/users?phoneNumber=3331234567']],
-    ['one word, as name and as surname', 'rossi', [
-      '/api/v1/users?name=rossi',
-      '/api/v1/users?surname=rossi',
-    ]],
-    ['two words, in both orders', '  mario  rossi ', [
-      '/api/v1/users?name=mario&surname=rossi',
-      '/api/v1/users?name=rossi&surname=mario',
-    ]],
-    ['a surname of more words', 'mario de luca', [
-      '/api/v1/users?name=mario&surname=de+luca',
-      '/api/v1/users?name=de+luca&surname=mario',
-    ]],
-  ])('asks the API for %s', async (_label, text, expected) => {
+    ['the start of a name', 'gi', '/api/v1/users?q=gi'],
+    ['more words, trimmed', '  mario  ros ', '/api/v1/users?q=mario++ros'],
+    ['an email', 'mario.rossi@example.com', '/api/v1/users?q=mario.rossi%40example.com'],
+    ['a phone number', '+39 333 1234567', '/api/v1/users?q=%2B39+333+1234567'],
+  ])('sends %s to the API in one request', async (_label, text, expected) => {
     const fetchMock = stubApi(() => [])
 
     await searchHikers(text)
 
-    expect(queriesSent(fetchMock)).toEqual(expected)
+    expect(queriesSent(fetchMock)).toEqual([expected])
   })
 
   it('returns who the API finds', async () => {
-    stubApi((query) => (query.get('surname') === 'rossi' ? [mario] : []))
+    stubApi((query) => (query.get('q') === 'ros' ? [mario] : []))
 
-    expect(await searchHikers('rossi')).toEqual([mario])
+    expect(await searchHikers('ros')).toEqual([mario])
   })
 
-  it('finds nobody when the API answers 404 to every query', async () => {
+  it('finds nobody when the API answers 404', async () => {
     stubApi(() => [])
 
     expect(await searchHikers('nobody')).toEqual([])
-  })
-
-  it('lists a person once, even when more queries find them', async () => {
-    stubApi(() => [mario])
-
-    expect(await searchHikers('rossi')).toEqual([mario])
   })
 
   it('does not list employees', async () => {

@@ -7,27 +7,17 @@ import {
   it,
   vi,
 } from "vitest";
-import type { Client } from "@libsql/client";
-import { allergensTable } from "../../../src/db/schema.ts";
+import { allergensTable } from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
+import { getMockedDatabase } from "../helpers/db.ts";
 
-vi.mock("../../../src/db/database.ts", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return {
-    db,
-    __integrationTestClient: client,
-    __integrationTestCleanup: cleanup,
-  };
+vi.mock("#src/db/database", async () => {
+  const { createMockDatabaseModule } = await import("../helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const { db: testDb } = await import("../../../src/db/database.ts");
-const { __integrationTestClient: client, __integrationTestCleanup: cleanup } =
-  (await import("../../../src/db/database.ts")) as unknown as {
-    __integrationTestClient: Client;
-    __integrationTestCleanup: () => void;
-  };
-const { buildApp } = await import("../../../src/server.ts");
+const { db: testDb, client, cleanup } = await getMockedDatabase();
+const { buildApp } = await import("#src/server");
 const { AllergenRepository } =
   await import("#src/menus/allergens/allergen-repository");
 

@@ -7,7 +7,6 @@ import {
   it,
   vi,
 } from "vitest";
-import type { Client } from "@libsql/client";
 import argon2 from "argon2";
 import { eq } from "drizzle-orm";
 import {
@@ -16,40 +15,20 @@ import {
   tablesTable,
   tableAvailabilityTable,
   reservationsTable,
-} from "../../../src/db/schema.ts";
+} from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
+import { loginAndGetCookie } from "../helpers/auth.ts";
+import { romeDate } from "../helpers/date.ts";
+import { getMockedDatabase } from "../helpers/db.ts";
 
-vi.mock("../../../src/db/database.ts", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return {
-    db,
-    __integrationTestClient: client,
-    __integrationTestCleanup: cleanup,
-  };
+vi.mock("#src/db/database", async () => {
+  const { createMockDatabaseModule } = await import("../helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const { db: testDb } = await import("../../../src/db/database.ts");
-const { __integrationTestClient: client, __integrationTestCleanup: cleanup } =
-  (await import("../../../src/db/database.ts")) as unknown as {
-    __integrationTestClient: Client;
-    __integrationTestCleanup: () => void;
-  };
-const { buildApp } = await import("../../../src/server.ts");
+const { db: testDb, client, cleanup } = await getMockedDatabase();
+const { buildApp } = await import("#src/server");
 const app = buildApp({ logger: false });
-
-function romeDate(daysFromToday: number): string {
-  const date = new Date(Date.now() + daysFromToday * 24 * 60 * 60 * 1000);
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Rome",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const part = (type: string) =>
-    parts.find((item) => item.type === type)!.value;
-  return `${part("year")}-${part("month")}-${part("day")}`;
-}
 
 const TEST_PASSWORD = "mh75-user-search-password";
 let passwordHash = "";
@@ -63,19 +42,7 @@ const emails: Record<number, string> = {
 };
 
 async function sessionCookie(userId: number): Promise<string> {
-  const login = await app.inject({
-    method: "POST",
-    url: "/api/v1/auth/login",
-    payload: { email: emails[userId], password: TEST_PASSWORD },
-  });
-  expect(login.statusCode).toBe(200);
-  const header = login.headers["set-cookie"];
-  const cookie = (Array.isArray(header) ? header : [header])
-    .filter((value): value is string => typeof value === "string")
-    .map((value) => value.split(";")[0])
-    .join("; ");
-  expect(cookie).not.toBe("");
-  return cookie;
+  return loginAndGetCookie(app, emails[userId], TEST_PASSWORD);
 }
 
 async function searchUsers(query: string, actingUserId: number | null = 4) {

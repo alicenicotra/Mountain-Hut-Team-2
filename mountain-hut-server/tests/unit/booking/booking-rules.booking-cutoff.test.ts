@@ -1,30 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { hutSlotStartMs, isSlotBookable } from "../../../src/booking/rules/booking-rules.ts";
+import {
+  hutSlotStartMs,
+  isSlotBookable,
+} from "#src/booking/rules/booking-rules";
 
 describe("MH-01 booking cutoff (Europe/Rome)", () => {
   it("converts a winter date (CET)", () => {
-    expect(hutSlotStartMs("2026-11-02", "12:00"))
-      .toBe(Date.parse("2026-11-02T11:00:00Z"));
+    expect(hutSlotStartMs("2026-11-02", "12:00")).toBe(
+      Date.parse("2026-11-02T11:00:00Z"),
+    );
   });
 
   it("converts a summer date (CEST)", () => {
-    expect(hutSlotStartMs("2026-06-20", "12:00"))
-      .toBe(Date.parse("2026-06-20T10:00:00Z"));
+    expect(hutSlotStartMs("2026-06-20", "12:00")).toBe(
+      Date.parse("2026-06-20T10:00:00Z"),
+    );
   });
 
   it("allows a reservation exactly two hours before the slot", () => {
-    expect(isSlotBookable("2026-11-02", "12:00", new Date("2026-11-02T09:00:00Z")))
-      .toBe(true);
+    expect(
+      isSlotBookable("2026-11-02", "12:00", new Date("2026-11-02T09:00:00Z")),
+    ).toBe(true);
   });
 
   it("rejects a reservation after the two-hour deadline", () => {
-    expect(isSlotBookable("2026-11-02", "12:00", new Date("2026-11-02T09:00:01Z")))
-      .toBe(false);
+    expect(
+      isSlotBookable("2026-11-02", "12:00", new Date("2026-11-02T09:00:01Z")),
+    ).toBe(false);
   });
 
   it("rejects a past slot", () => {
-    expect(isSlotBookable("2026-10-30", "12:00", new Date("2026-11-01T09:00:00Z")))
-      .toBe(false);
+    expect(
+      isSlotBookable("2026-10-30", "12:00", new Date("2026-11-01T09:00:00Z")),
+    ).toBe(false);
   });
 
   it("validates date/time values", () => {

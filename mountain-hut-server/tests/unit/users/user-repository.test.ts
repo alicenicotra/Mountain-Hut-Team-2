@@ -10,7 +10,7 @@ import {
 import type { Client } from "@libsql/client";
 import { resetTestDatabase } from "../../test-database.ts";
 
-vi.mock("../../../src/db/database.ts", async () => {
+vi.mock("#src/db/database", async () => {
   const { createIsolatedTestDatabase } = await import("../../test-database.ts");
   const { db, client, cleanup } = createIsolatedTestDatabase();
   return {
@@ -21,12 +21,12 @@ vi.mock("../../../src/db/database.ts", async () => {
 });
 
 const { __integrationTestClient: client, __integrationTestCleanup: cleanup } =
-  (await import("../../../src/db/database.ts")) as unknown as {
+  (await import("#src/db/database")) as unknown as {
     __integrationTestClient: Client;
     __integrationTestCleanup: () => void;
   };
 
-const { UserRepository } = await import("../../../src/users/user-repository.ts");
+const { UserRepository } = await import("#src/users/user-repository");
 
 describe("UserRepository", () => {
   afterAll(async () => {

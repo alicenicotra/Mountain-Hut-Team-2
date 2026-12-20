@@ -6,10 +6,10 @@ import {
   validatorCompiler,
 } from "fastify-type-provider-zod";
 
-import { userRoutes } from "../../../src/users/user-routes.ts";
-import { UserRepository } from "../../../src/users/user-repository.ts";
+import { userRoutes } from "#src/users/user-routes";
+import { UserRepository } from "#src/users/user-repository";
 
-vi.mock("../../../src/users/user-repository.ts", () => ({
+vi.mock("#src/users/user-repository", () => ({
   UserRepository: {
     getUsersByName: vi.fn(),
     getUserByEmail: vi.fn(),
@@ -64,7 +64,9 @@ describe("userRoutes: query registered users by name, surname, email, phone", ()
       });
 
       expect(res.statusCode).toBe(StatusCodes.OK);
-      expect(UserRepository.getUserByEmail).toHaveBeenCalledWith("hiker@example.com");
+      expect(UserRepository.getUserByEmail).toHaveBeenCalledWith(
+        "hiker@example.com",
+      );
       expect(res.json()).toEqual([
         {
           id: 10,
@@ -116,7 +118,10 @@ describe("userRoutes: query registered users by name, surname, email, phone", ()
       });
 
       expect(res.statusCode).toBe(StatusCodes.OK);
-      expect(UserRepository.getUsersByName).toHaveBeenCalledWith("Mario", "Rossi");
+      expect(UserRepository.getUsersByName).toHaveBeenCalledWith(
+        "Mario",
+        "Rossi",
+      );
       const data = res.json();
       expect(data).toHaveLength(2);
       expect(data[0].type).toBe("HIKER");
@@ -147,7 +152,9 @@ describe("userRoutes: query registered users by name, surname, email, phone", ()
       });
 
       expect(res.statusCode).toBe(StatusCodes.OK);
-      expect(UserRepository.getUserByPhoneNumber).toHaveBeenCalledWith("+39333999888");
+      expect(UserRepository.getUserByPhoneNumber).toHaveBeenCalledWith(
+        "+39333999888",
+      );
       expect(res.json()).toEqual([
         {
           id: 20,

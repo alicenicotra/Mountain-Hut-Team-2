@@ -1,5 +1,8 @@
 import Fastify, { type FastifyRequest } from "fastify";
-import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
+import {
+  serializerCompiler,
+  validatorCompiler,
+} from "fastify-type-provider-zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("#src/hikes/hike-repository", () => ({
@@ -40,27 +43,50 @@ afterEach(async () => await app.close());
 describe("MH-213 unified staff hikes route", () => {
   it("returns all hikes when no filters are specified", async () => {
     vi.mocked(HikeRepository.listRegisteredHikes).mockResolvedValueOnce([]);
-    const response = await app.inject({ method: "GET", url: "/hikes", headers: { "x-test-role": "EMPLOYEE" } });
+    const response = await app.inject({
+      method: "GET",
+      url: "/hikes",
+      headers: { "x-test-role": "EMPLOYEE" },
+    });
     expect(response.statusCode).toBe(200);
     expect(HikeRepository.listRegisteredHikes).toHaveBeenCalledWith({});
   });
 
   it("passes both temporal bounds to the repository", async () => {
-    const filters = { departureAt: "2030-06-15T16:00:00+02:00", expectedReturnAt: "2030-06-15T08:00:00Z" };
+    const filters = {
+      departureAt: "2030-06-15T16:00:00+02:00",
+      expectedReturnAt: "2030-06-15T08:00:00Z",
+    };
     vi.mocked(HikeRepository.listRegisteredHikes).mockResolvedValueOnce([]);
-    const response = await app.inject({ method: "GET", url: `/hikes?${new URLSearchParams(filters)}`, headers: { "x-test-role": "EMPLOYEE" } });
+    const response = await app.inject({
+      method: "GET",
+      url: `/hikes?${new URLSearchParams(filters)}`,
+      headers: { "x-test-role": "EMPLOYEE" },
+    });
     expect(response.statusCode).toBe(200);
     expect(HikeRepository.listRegisteredHikes).toHaveBeenCalledWith(filters);
   });
 
-  it.each(["departureAt=invalid", "expectedReturnAt=2030-06-15", "status=unknown"])("rejects invalid filters: %s", async (query) => {
-    const response = await app.inject({ method: "GET", url: `/hikes?${query}`, headers: { "x-test-role": "EMPLOYEE" } });
+  it.each([
+    "departureAt=invalid",
+    "expectedReturnAt=2030-06-15",
+    "status=unknown",
+  ])("rejects invalid filters: %s", async (query) => {
+    const response = await app.inject({
+      method: "GET",
+      url: `/hikes?${query}`,
+      headers: { "x-test-role": "EMPLOYEE" },
+    });
     expect(response.statusCode).toBe(400);
     expect(HikeRepository.listRegisteredHikes).not.toHaveBeenCalled();
   });
 
   it("removes the old active endpoint", async () => {
-    const response = await app.inject({ method: "GET", url: "/hikes/active", headers: { "x-test-role": "EMPLOYEE" } });
+    const response = await app.inject({
+      method: "GET",
+      url: "/hikes/active",
+      headers: { "x-test-role": "EMPLOYEE" },
+    });
     expect(response.statusCode).toBe(404);
   });
 
@@ -73,7 +99,9 @@ describe("MH-213 unified staff hikes route", () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual([]);
-    expect(HikeRepository.listRegisteredHikes).toHaveBeenCalledWith({ status: "active" });
+    expect(HikeRepository.listRegisteredHikes).toHaveBeenCalledWith({
+      status: "active",
+    });
   });
 
   it("rejects unauthenticated callers", async () => {

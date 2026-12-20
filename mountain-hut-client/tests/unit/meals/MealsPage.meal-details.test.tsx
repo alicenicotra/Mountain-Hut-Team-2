@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import MealsPage from "../../../src/meals/pages/MealsPage.tsx";
 import { getMeals } from "../../../src/meals/api/meals-api.ts";
 import { getAllergens } from "../../../src/booking/api/allergens-api.ts";
-import { todayString } from "../../../src/shared/utils/date.ts";
-import { addDays } from "../../../src/meals/utils/meal-rules.ts";
+import { shiftDate, todayString } from "../../../src/shared/utils/date.ts";
 import type { MealTime } from "../../../src/meals/types/meal.ts";
+import { AuthContext, type AuthContextValue } from "../../../src/auth/context/auth-context.ts";
 
 vi.mock("../../../src/meals/api/meals-api.ts", () => ({ getMeals: vi.fn() }));
 vi.mock("../../../src/booking/api/allergens-api.ts", () => ({ getAllergens: vi.fn() }));
@@ -107,7 +107,7 @@ describe("MealsPage (MH-134)", () => {
 
     await user.click(screen.getByRole("button", { name: "Tomorrow" }));
 
-    expect(getMeals).toHaveBeenLastCalledWith(addDays(todayString(), 1));
+    expect(getMeals).toHaveBeenLastCalledWith(shiftDate(todayString(), 1));
     expect(screen.getByRole("button", { name: "Tomorrow" })).toHaveAttribute("aria-pressed", "true");
     expect(await lunch()).toBeInTheDocument();
   });
@@ -155,5 +155,55 @@ describe("MealsPage (MH-134)", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("Pick today or a later day");
     expect(getMeals).not.toHaveBeenCalledWith("2020-05-01");
+  });
+});
+// MH-274: from a meal time straight to Book a table
+describe("MealsPage: Book this meal", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getMeals).mockImplementation(async (date) => meals(date));
+    vi.mocked(getAllergens).mockResolvedValue([MILK, EGGS, WHEAT]);
+  });
+
+  it("links every meal time to Book a table on its day and slot", async () => {
+    const { user } = renderPage();
+    const tomorrow = shiftDate(todayString(), 1);
+    await user.click(screen.getByRole("button", { name: /Tomorrow/ }));
+
+    const lunchSection = await screen.findByRole("region", { name: "Meal 12:00–14:00" });
+    expect(within(lunchSection).getByRole("link", { name: "Book a table for 12:00–14:00" }))
+      .toHaveAttribute("href", `/booking?date=${tomorrow}&slot=1`);
+    // also when the menu is not announced yet
+    expect(screen.getByRole("link", { name: "Book a table for 19:00–21:00" }))
+      .toHaveAttribute("href", `/booking?date=${tomorrow}&slot=2`);
+  });
+
+  it("says that online booking is closed for a meal time that starts too soon", async () => {
+    vi.mocked(getMeals).mockImplementation(async (date) => [
+      { slotId: 3, date, from: "00:00", to: "23:59", menus: [] },
+    ]);
+    renderPage();
+
+    const section = await screen.findByRole("region", { name: "Meal 00:00–23:59" });
+    expect(within(section).getByText("Online booking closed")).toBeInTheDocument();
+    expect(within(section).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("does not offer it to the staff, who can not book", async () => {
+    const staff = {
+      user: { id: 9, email: "s@hut.it", name: "Staff", surname: null, phoneNumber: null, type: "EMPLOYEE" },
+      loading: false,
+    } as unknown as AuthContextValue;
+    render(
+      <AuthContext.Provider value={staff}>
+        <MemoryRouter>
+          <MealsPage />
+        </MemoryRouter>
+      </AuthContext.Provider>,
+    );
+
+    await screen.findByRole("region", { name: "Meal 12:00–14:00" });
+    expect(screen.queryByRole("link", { name: /^Book a table for/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Online booking closed")).not.toBeInTheDocument();
   });
 });

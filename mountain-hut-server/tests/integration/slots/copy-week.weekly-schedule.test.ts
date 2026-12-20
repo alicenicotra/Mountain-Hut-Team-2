@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import argon2 from "argon2";
 import type { Client } from "@libsql/client";
 import { count, eq } from "drizzle-orm";
@@ -7,29 +15,31 @@ import {
   tableAvailabilityTable,
   tablesTable,
   timeSlotTable,
-} from "../../../src/db/schema.ts";
+} from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
-import { addUtcDays } from "../../../src/slots/week-copy-plan.ts";
+import { addUtcDays } from "#src/slots/week-copy-plan";
 
 // Real Fastify routes + real isolated SQLite DB: never touches local.db.
-vi.mock("../../../src/db/database.ts", async () => {
+vi.mock("#src/db/database", async () => {
   const { createIsolatedTestDatabase } = await import("../../test-database.ts");
   const { db, client, cleanup } = createIsolatedTestDatabase();
   return { db, __copyWeekClient: client, __copyWeekCleanup: cleanup };
 });
 
-const { db } = await import("../../../src/db/database.ts");
+const { db } = await import("#src/db/database");
 const { __copyWeekClient: client, __copyWeekCleanup: cleanup } =
-  (await import("../../../src/db/database.ts")) as unknown as {
+  (await import("#src/db/database")) as unknown as {
     __copyWeekClient: Client;
     __copyWeekCleanup: () => void;
   };
-const { buildApp } = await import("../../../src/server.ts");
+const { buildApp } = await import("#src/server");
 const app = buildApp({ logger: false });
 
 function nextSafeMonday(): string {
   const now = new Date();
-  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const day = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
   const untilNextMonday = (8 - day.getUTCDay()) % 7 || 7;
   // Put the template at least a week ahead for repeatability in any timezone.
   day.setUTCDate(day.getUTCDate() + untilNextMonday + 7);
@@ -60,7 +70,9 @@ async function createUsers() {
 
 async function login(email: string): Promise<string> {
   const response = await app.inject({
-    method: "POST", url: "/api/v1/auth/login", payload: { email, password },
+    method: "POST",
+    url: "/api/v1/auth/login",
+    payload: { email, password },
   });
   expect(response.statusCode).toBe(200);
   const raw = response.headers["set-cookie"];
@@ -85,11 +97,14 @@ function copyWeek(
 
 async function seedSourceWeek() {
   // Monday has two tables, Wednesday no tables, Sunday a third table.
-  const slots = await db.insert(timeSlotTable).values([
-    { date: sourceWeekStart, from: "12:00", to: "13:30" },
-    { date: addUtcDays(sourceWeekStart, 2), from: "19:00", to: "21:00" },
-    { date: addUtcDays(sourceWeekStart, 6), from: "12:00", to: "14:00" },
-  ]).returning();
+  const slots = await db
+    .insert(timeSlotTable)
+    .values([
+      { date: sourceWeekStart, from: "12:00", to: "13:30" },
+      { date: addUtcDays(sourceWeekStart, 2), from: "19:00", to: "21:00" },
+      { date: addUtcDays(sourceWeekStart, 6), from: "12:00", to: "14:00" },
+    ])
+    .returning();
   await db.insert(tableAvailabilityTable).values([
     { slotId: slots[0].id, tableId: 1 },
     { slotId: slots[0].id, tableId: 2 },
@@ -99,9 +114,12 @@ async function seedSourceWeek() {
 }
 
 async function countRows(table: "slots" | "tables" | "links" | "reservations") {
-  if (table === "slots") return (await db.select({ n: count() }).from(timeSlotTable))[0].n;
-  if (table === "tables") return (await db.select({ n: count() }).from(tablesTable))[0].n;
-  if (table === "links") return (await db.select({ n: count() }).from(tableAvailabilityTable))[0].n;
+  if (table === "slots")
+    return (await db.select({ n: count() }).from(timeSlotTable))[0].n;
+  if (table === "tables")
+    return (await db.select({ n: count() }).from(tablesTable))[0].n;
+  if (table === "links")
+    return (await db.select({ n: count() }).from(tableAvailabilityTable))[0].n;
   return (await db.select({ n: count() }).from(reservationsTable))[0].n;
 }
 
@@ -134,13 +152,19 @@ describe("MH-125 / MH-144 POST /api/v1/slots/copy-week", () => {
   it("copies all weekdays and their table links without duplicating table entities or bookings", async () => {
     const source = await seedSourceWeek();
     await db.insert(reservationsTable).values({
-      userId: 3, slotId: source[0].id, tableId: 1, partySize: 1,
+      userId: 3,
+      slotId: source[0].id,
+      tableId: 1,
+      partySize: 1,
     });
 
     const response = await copyWeek();
     expect(response.statusCode).toBe(201);
     expect(response.json()).toEqual({
-      sourceWeekStart, targetWeekStart, weeks: 1, copiedSlots: 3,
+      sourceWeekStart,
+      targetWeekStart,
+      weeks: 1,
+      copiedSlots: 3,
     });
     expect(await countRows("slots")).toBe(6);
     expect(await countRows("links")).toBe(6);
@@ -149,20 +173,36 @@ describe("MH-125 / MH-144 POST /api/v1/slots/copy-week", () => {
 
     const copied = await db.select().from(timeSlotTable);
     const targetSlots = copied.filter((slot) => slot.date >= targetWeekStart);
-    expect(targetSlots.map((slot) => [slot.date, slot.from, slot.to]).sort()).toEqual([
-      [targetWeekStart, "12:00", "13:30"],
-      [addUtcDays(targetWeekStart, 2), "19:00", "21:00"],
-      [addUtcDays(targetWeekStart, 6), "12:00", "14:00"],
-    ].sort());
+    expect(
+      targetSlots.map((slot) => [slot.date, slot.from, slot.to]).sort(),
+    ).toEqual(
+      [
+        [targetWeekStart, "12:00", "13:30"],
+        [addUtcDays(targetWeekStart, 2), "19:00", "21:00"],
+        [addUtcDays(targetWeekStart, 6), "12:00", "14:00"],
+      ].sort(),
+    );
     const monday = targetSlots.find((slot) => slot.date === targetWeekStart)!;
-    const wednesday = targetSlots.find((slot) => slot.date === addUtcDays(targetWeekStart, 2))!;
-    const sunday = targetSlots.find((slot) => slot.date === addUtcDays(targetWeekStart, 6))!;
-    const mondayLinks = await db.select().from(tableAvailabilityTable)
+    const wednesday = targetSlots.find(
+      (slot) => slot.date === addUtcDays(targetWeekStart, 2),
+    )!;
+    const sunday = targetSlots.find(
+      (slot) => slot.date === addUtcDays(targetWeekStart, 6),
+    )!;
+    const mondayLinks = await db
+      .select()
+      .from(tableAvailabilityTable)
       .where(eq(tableAvailabilityTable.slotId, monday.id));
     expect(mondayLinks.map((row) => row.tableId).sort()).toEqual([1, 2]);
-    expect(await db.select().from(tableAvailabilityTable)
-      .where(eq(tableAvailabilityTable.slotId, wednesday.id))).toHaveLength(0);
-    const sundayLinks = await db.select().from(tableAvailabilityTable)
+    expect(
+      await db
+        .select()
+        .from(tableAvailabilityTable)
+        .where(eq(tableAvailabilityTable.slotId, wednesday.id)),
+    ).toHaveLength(0);
+    const sundayLinks = await db
+      .select()
+      .from(tableAvailabilityTable)
       .where(eq(tableAvailabilityTable.slotId, sunday.id));
     expect(sundayLinks.map((row) => row.tableId)).toEqual([3]);
   });
@@ -174,7 +214,9 @@ describe("MH-125 / MH-144 POST /api/v1/slots/copy-week", () => {
     expect(response.json().copiedSlots).toBe(6);
     expect(await countRows("slots")).toBe(9);
     const destinations = await db.select().from(timeSlotTable);
-    expect(destinations.filter((s) => s.date >= thirdWeekStart)).toHaveLength(3);
+    expect(destinations.filter((s) => s.date >= thirdWeekStart)).toHaveLength(
+      3,
+    );
   });
 
   it("defaults to copying one week when weeks is omitted", async () => {
@@ -221,15 +263,30 @@ describe("MH-125 / MH-144 POST /api/v1/slots/copy-week", () => {
 
   it("refuses every week without changing data if a later destination has a booking", async () => {
     await seedSourceWeek();
-    const [firstOld] = await db.insert(timeSlotTable).values({
-      date: targetWeekStart, from: "10:00", to: "11:00",
-    }).returning();
-    const [bookedOld] = await db.insert(timeSlotTable).values({
-      date: addUtcDays(thirdWeekStart, 2), from: "20:00", to: "22:00",
-    }).returning();
-    await db.insert(tableAvailabilityTable).values({ slotId: bookedOld.id, tableId: 1 });
+    const [firstOld] = await db
+      .insert(timeSlotTable)
+      .values({
+        date: targetWeekStart,
+        from: "10:00",
+        to: "11:00",
+      })
+      .returning();
+    const [bookedOld] = await db
+      .insert(timeSlotTable)
+      .values({
+        date: addUtcDays(thirdWeekStart, 2),
+        from: "20:00",
+        to: "22:00",
+      })
+      .returning();
+    await db
+      .insert(tableAvailabilityTable)
+      .values({ slotId: bookedOld.id, tableId: 1 });
     await db.insert(reservationsTable).values({
-      userId: 3, slotId: bookedOld.id, tableId: 1, partySize: 1,
+      userId: 3,
+      slotId: bookedOld.id,
+      tableId: 1,
+      partySize: 1,
     });
     const response = await copyWeek({ weeks: 2 });
     expect(response.statusCode).toBe(409);
@@ -237,44 +294,73 @@ describe("MH-125 / MH-144 POST /api/v1/slots/copy-week", () => {
     expect(await countRows("slots")).toBe(5);
     expect(await countRows("links")).toBe(4);
     expect(await countRows("reservations")).toBe(1);
-    expect(await db.select().from(timeSlotTable).where(eq(timeSlotTable.id, firstOld.id)))
-      .toHaveLength(1);
+    expect(
+      await db
+        .select()
+        .from(timeSlotTable)
+        .where(eq(timeSlotTable.id, firstOld.id)),
+    ).toHaveLength(1);
   });
 
   it("replaces a destination week with non-overlapping slots and their table links", async () => {
     await seedSourceWeek();
-    const [old] = await db.insert(timeSlotTable).values({
-      date: targetWeekStart, from: "15:00", to: "16:00",
-    }).returning();
-    await db.insert(tableAvailabilityTable).values({ slotId: old.id, tableId: 1 });
+    const [old] = await db
+      .insert(timeSlotTable)
+      .values({
+        date: targetWeekStart,
+        from: "15:00",
+        to: "16:00",
+      })
+      .returning();
+    await db
+      .insert(tableAvailabilityTable)
+      .values({ slotId: old.id, tableId: 1 });
     const response = await copyWeek();
     expect(response.statusCode).toBe(201);
     expect(await countRows("slots")).toBe(6);
     expect(await countRows("links")).toBe(6);
-    expect(await db.select().from(timeSlotTable).where(eq(timeSlotTable.id, old.id)))
-      .toHaveLength(0);
+    expect(
+      await db.select().from(timeSlotTable).where(eq(timeSlotTable.id, old.id)),
+    ).toHaveLength(0);
   });
 
   it("replaces overlapping destination slots when no bookings exist", async () => {
     await seedSourceWeek();
-    const [old] = await db.insert(timeSlotTable).values({
-      date: targetWeekStart, from: "12:30", to: "13:00",
-    }).returning();
+    const [old] = await db
+      .insert(timeSlotTable)
+      .values({
+        date: targetWeekStart,
+        from: "12:30",
+        to: "13:00",
+      })
+      .returning();
     const response = await copyWeek();
     expect(response.statusCode).toBe(201);
     expect(await countRows("slots")).toBe(6);
-    expect(await db.select().from(timeSlotTable).where(eq(timeSlotTable.id, old.id)))
-      .toHaveLength(0);
+    expect(
+      await db.select().from(timeSlotTable).where(eq(timeSlotTable.id, old.id)),
+    ).toHaveLength(0);
   });
 
   it("replaces slots with only canceled bookings and removes those old reservations", async () => {
     await seedSourceWeek();
-    const [old] = await db.insert(timeSlotTable).values({
-      date: targetWeekStart, from: "15:00", to: "16:00",
-    }).returning();
-    await db.insert(tableAvailabilityTable).values({ slotId: old.id, tableId: 1 });
+    const [old] = await db
+      .insert(timeSlotTable)
+      .values({
+        date: targetWeekStart,
+        from: "15:00",
+        to: "16:00",
+      })
+      .returning();
+    await db
+      .insert(tableAvailabilityTable)
+      .values({ slotId: old.id, tableId: 1 });
     await db.insert(reservationsTable).values({
-      userId: 3, slotId: old.id, tableId: 1, partySize: 1, status: "CANCELED",
+      userId: 3,
+      slotId: old.id,
+      tableId: 1,
+      partySize: 1,
+      status: "CANCELED",
     });
     const response = await copyWeek();
     expect(response.statusCode).toBe(201);

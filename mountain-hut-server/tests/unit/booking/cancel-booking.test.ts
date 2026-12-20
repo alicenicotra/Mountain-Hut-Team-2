@@ -1,9 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { cancelBooking } from "../../../src/booking/services/cancel-booking.ts";
-import { db } from "../../../src/db/database.ts";
+import { cancelBooking } from "#src/booking/services/cancel-booking";
+import { db } from "#src/db/database";
+import { reconcileWaitingListSlot } from "#src/waiting-list/offer-reconciliation";
+
+vi.mock("#src/waiting-list/offer-reconciliation", () => ({
+  reconcileWaitingListSlot: vi.fn().mockResolvedValue([]),
+}));
 
 // Mock db
-vi.mock("../../../src/db/database.ts", () => ({
+vi.mock("#src/db/database", () => ({
   db: { transaction: vi.fn() },
 }));
 
@@ -33,12 +38,13 @@ describe("cancelBooking (Unit Tests)", () => {
   function setupTransactionMocks(
     userResult: any[],
     reservationResult: any[],
+    slotResult: any[] = [validSlot],
   ) {
     const mockLimit = vi
       .fn()
       .mockResolvedValueOnce(userResult) // 1st query: usersTable
       .mockResolvedValueOnce(reservationResult) // 2nd query: selected reservation
-      .mockResolvedValueOnce([validSlot]); // 4th query: time slot
+      .mockResolvedValueOnce(slotResult); // 4th query: time slot
 
     mockUpdateWhere = vi.fn().mockResolvedValue(undefined);
     mockUpdateSet = vi.fn().mockReturnValue({ where: mockUpdateWhere });
@@ -91,6 +97,7 @@ describe("cancelBooking (Unit Tests)", () => {
     expect(result).toEqual({ id: 100, status: "CANCELED" });
     expect(mockUpdateSet).toHaveBeenCalledWith({ status: "CANCELED" });
     expect(mockUpdateWhere).toHaveBeenCalledTimes(1);
+    expect(reconcileWaitingListSlot).toHaveBeenCalledWith(expect.anything(), 50);
   });
 
   it("throws 404 if user does not exist", async () => {
@@ -136,6 +143,17 @@ describe("cancelBooking (Unit Tests)", () => {
     ).rejects.toMatchObject({
       statusCode: 409,
       message: "Only placed bookings may be canceled",
+    });
+  });
+
+  it("throws 404 if the booking's time slot no longer exists", async () => {
+    setupTransactionMocks([validUser], [validReservation], []);
+
+    await expect(
+      cancelBooking({ bookingId: 100, userId: 1 }),
+    ).rejects.toMatchObject({
+      statusCode: 404,
+      message: "Time slot not found",
     });
   });
 });

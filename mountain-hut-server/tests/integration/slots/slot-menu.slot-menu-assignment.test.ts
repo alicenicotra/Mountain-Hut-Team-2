@@ -7,7 +7,6 @@ import {
   it,
   vi,
 } from "vitest";
-import type { Client } from "@libsql/client";
 import argon2 from "argon2";
 import { eq } from "drizzle-orm";
 import {
@@ -17,7 +16,9 @@ import {
   timeSlotTable,
 } from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
+import { loginAndGetCookie } from "../helpers/auth.ts";
 import { todayString } from "#src/slots/slot-rules";
+import { getMockedDatabase } from "../helpers/db.ts";
 
 /**
  * Integration tests for the slot ↔ menu assignment feature.
@@ -29,22 +30,12 @@ import { todayString } from "#src/slots/slot-rules";
  * routes, validation, and queries are the real ones.
  */
 vi.mock("#src/db/database", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return {
-    db,
-    __integrationTestClient: client,
-    __integrationTestCleanup: cleanup,
-  };
+  const { createMockDatabaseModule } = await import("../helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
 // Imported after vi.mock so that the routes use the temporary SQLite database
-const { db: testDb } = await import("#src/db/database");
-const { __integrationTestClient: client, __integrationTestCleanup: cleanup } =
-  (await import("#src/db/database")) as unknown as {
-    __integrationTestClient: Client;
-    __integrationTestCleanup: () => void;
-  };
+const { db: testDb, client, cleanup } = await getMockedDatabase();
 const { buildApp } = await import("#src/server");
 
 const app = buildApp({ logger: false });
@@ -83,18 +74,7 @@ async function insertUser(email: string, type: string) {
 }
 
 async function login(email: string): Promise<string> {
-  const res = await app.inject({
-    method: "POST",
-    url: "/api/v1/auth/login",
-    payload: { email, password: TEST_PASSWORD },
-  });
-  expect(res.statusCode).toBe(200);
-  const setCookie = res.headers["set-cookie"];
-  return [setCookie]
-    .flat()
-    .filter((v): v is string => typeof v === "string")
-    .map((v) => v.split(";")[0])
-    .join("; ");
+  return loginAndGetCookie(app, email, TEST_PASSWORD);
 }
 
 let employeeCookie = "";

@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { searchHikers } from "../api/hikers-api.ts";
 import type { HikerMatch } from "../types/hiker.ts";
 import Icon from "../../shared/components/Icon.tsx";
-import { inputBase } from "../../shared/styles.ts";
+import { inputBase, emptyNote } from "../../shared/styles.ts";
+import Notice from "../../shared/components/Notice.tsx";
+import Spinner from "../../shared/components/Spinner.tsx";
 
 interface HikerSearchProps {
   onSelect: (hiker: HikerMatch) => void;
@@ -66,18 +68,17 @@ export default function HikerSearch({ onSelect }: HikerSearchProps) {
 
       {longEnough && !current && (
         <div className="flex items-center gap-2 text-sm text-stone-500">
-          <span className="w-4 h-4 rounded-full border-2 border-green-600 border-t-transparent animate-spin" aria-hidden="true" />
+          <Spinner size="sm" />
           <p>Searching…</p>
         </div>
       )}
       {current?.error && (
-        <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
-          <Icon name="warning" className="w-5 h-5" />
+        <Notice>
           <p>Error: {current.error}</p>
-        </div>
+        </Notice>
       )}
       {current && !current.error && current.hikers.length === 0 && (
-        <p className="rounded-xl border-2 border-dashed border-stone-300 px-4 py-4 text-center text-sm text-stone-500">No hiker found: enter the whole name, phone or email</p>
+        <p className={emptyNote}>No hiker found: check the spelling, or create a new account</p>
       )}
 
       {current && current.hikers.length > 0 && (

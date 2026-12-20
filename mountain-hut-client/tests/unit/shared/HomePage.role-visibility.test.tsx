@@ -43,7 +43,7 @@ describe('HomePage role-based views', () => {
     expect(
       screen.queryByRole('link', { name: /Book Your Table/i }),
     ).not.toBeInTheDocument()
-    const tagline = screen.getByText(/Easier than that it's impossible/i)
+    const tagline = screen.getByText(/It couldn't be easier/i)
     expect(tagline).toBeInTheDocument()
     expect(tagline.className).toContain('italic')
     expect(screen.getByText('😉').className).toContain('not-italic')
@@ -55,7 +55,7 @@ describe('HomePage role-based views', () => {
     expect(
       screen.getByRole('link', { name: 'Check Availability & Book Your Table' }),
     ).toBeInTheDocument()
-    expect(screen.getByText(/Easier than that it's impossible/i)).toBeInTheDocument()
+    expect(screen.getByText(/It couldn't be easier/i)).toBeInTheDocument()
   })
 
   it.each(['EMPLOYEE', 'WARDEN'] as const)(
@@ -66,9 +66,22 @@ describe('HomePage role-based views', () => {
       expect(
         screen.queryByRole('link', { name: /Check Availability/i }),
       ).not.toBeInTheDocument()
-      expect(screen.queryByText(/Easier than that it's impossible/i)).not.toBeInTheDocument()
+      expect(screen.queryByText(/It couldn't be easier/i)).not.toBeInTheDocument()
     },
   )
+
+  // MH-274
+  it.each([null, fakeUser('HIKER')])('shows Book now after the steps, linking to the booking page', (user) => {
+    renderHomeAs(user)
+
+    expect(screen.getByRole('link', { name: 'Book now' })).toHaveAttribute('href', '/booking')
+  })
+
+  it.each(['EMPLOYEE', 'WARDEN'] as const)('hides Book now for %s', (role) => {
+    renderHomeAs(fakeUser(role))
+
+    expect(screen.queryByRole('link', { name: 'Book now' })).not.toBeInTheDocument()
+  })
 
   it('displays replacement view for TEMPORARY users and polls refreshUser', () => {
     const refreshUser = vi.fn().mockResolvedValue(fakeUser('TEMPORARY'))

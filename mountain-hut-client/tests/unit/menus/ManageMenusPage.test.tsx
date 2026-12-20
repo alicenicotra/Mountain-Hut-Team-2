@@ -118,3 +118,24 @@ describe("MH-181 dish creation", () => {
     expect(screen.queryByText(/Dish "Polenta" added/)).not.toBeInTheDocument();
   });
 });
+
+// MH-274: the dish form opens below the editor, so the page brings it into view
+describe("MH-274 new dish form in view", () => {
+  it("scrolls to the form and focuses the dish name, also when the form is already open", async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    render(<ManageMenusPage />);
+
+    await user.click(await screen.findByRole("button", { name: /Define new dish/i }));
+    expect(scrollIntoView).toHaveBeenCalledOnce();
+    expect(scrollIntoView.mock.contexts[0]).toContainElement(screen.getByRole("region", { name: "Define new dish" }));
+    expect(screen.getByLabelText("Dish name")).toHaveFocus();
+
+    await user.type(screen.getByLabelText("Dish name"), "Gnocchi");
+    await user.click(screen.getByRole("button", { name: /Define new dish/i }));
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    // Same form: what was typed is kept
+    expect(screen.getByLabelText("Dish name")).toHaveValue("Gnocchi");
+  });
+});

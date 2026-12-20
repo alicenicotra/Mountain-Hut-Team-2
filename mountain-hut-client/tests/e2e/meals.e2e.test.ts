@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
+import {
+  addDays,
+  apiLogIn,
+  EMPLOYEE,
+  farFutureDay,
+  HUT_TIME_ZONE,
+} from '../utils.ts'
 
 // MH-136 — E2E tests for MH-11: view meal times, menus, dishes and allergens.
 // Unlike unit tests, the happy paths use the real /api/v1 routes and database.
 // Requires MH-133 + MH-134 + MH-114/115 to be integrated before execution.
-
-const HUT_TIME_ZONE = 'Europe/Rome'
-const EMPLOYEE = { email: 'test.employee@example.com', password: 'Password123!' }
 
 test.use({ timezoneId: HUT_TIME_ZONE })
 
@@ -27,34 +31,8 @@ type Meal = {
   menus: { id: number; name: string; allergens: Allergen[] }[]
 }
 
-function todayAtHut(): string {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-GB', {
-      timeZone: HUT_TIME_ZONE,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    })
-      .formatToParts(new Date())
-      .map((part) => [part.type, part.value]),
-  )
-  return `${parts.year}-${parts.month}-${parts.day}`
-}
-
-function addDays(day: string, offset: number): string {
-  const date = new Date(`${day}T12:00:00Z`)
-  date.setUTCDate(date.getUTCDate() + offset)
-  return date.toISOString().slice(0, 10)
-}
-
-// Avoid the demo seed and other E2E tests; each test uses a different future day.
-function unusedDay(): string {
-  return addDays(todayAtHut(), 365 + Math.floor(Math.random() * 20000))
-}
-
 async function signInEmployee(page: Page) {
-  const response = await page.request.post('/api/v1/auth/login', { data: EMPLOYEE })
-  expect(response.status(), 'employee seed account must exist').toBe(200)
+  await apiLogIn(page.request, EMPLOYEE)
 }
 
 async function signOut(page: Page) {
@@ -101,7 +79,7 @@ async function openAsGuest(page: Page) {
 
 test.describe('MH-136 — view meal details (real API and browser)', () => {
   test('a guest sees meal times, staff-defined menus, dishes, descriptions and allergens', async ({ page }) => {
-    const date = unusedDay()
+    const date = farFutureDay()
     const suffix = randomUUID().slice(0, 8)
     const conflictingName = `MH136 Alpino ${suffix}`
     const safeName = `MH136 Leggero ${suffix}`
@@ -147,7 +125,7 @@ test.describe('MH-136 — view meal details (real API and browser)', () => {
   })
 
   test('allergen preferences mark unsuitable menus, rank suitable ones first, and can be cleared', async ({ page }) => {
-    const date = unusedDay()
+    const date = farFutureDay()
     const suffix = randomUUID().slice(0, 8)
     const conflictingName = `MH136 A Milk ${suffix}`
     const safeName = `MH136 Z Safe ${suffix}`
@@ -182,7 +160,7 @@ test.describe('MH-136 — view meal details (real API and browser)', () => {
   })
 
   test('changing the selected date loads only the meals for that date', async ({ page }) => {
-    const date = unusedDay()
+    const date = farFutureDay()
     const following = addDays(date, 1)
     const menuName = `MH136 Date ${randomUUID().slice(0, 8)}`
 
@@ -206,13 +184,13 @@ test.describe('MH-136 — view meal details (real API and browser)', () => {
 
   test('a day without slots displays the empty state', async ({ page }) => {
     await page.goto('/meals')
-    await selectDay(page, unusedDay())
+    await selectDay(page, farFutureDay())
     await expect(page.getByText('No meal times on this day.')).toBeVisible()
     await expect(page.getByRole('region', { name: /^Meal \d{2}:\d{2}/ })).toHaveCount(0)
   })
 
   test('a canceled menu disappears from the guest view but its slot remains', async ({ page }) => {
-    const date = unusedDay()
+    const date = farFutureDay()
     const menuName = `MH136 Cancel ${randomUUID().slice(0, 8)}`
 
     await signInEmployee(page)
@@ -244,5 +222,34 @@ test.describe('MH-136 — view meal details (real API and browser)', () => {
       'Could not load the meals: Meal service temporarily unavailable',
     )
     await expect(page.getByRole('region', { name: /^Meal \d{2}:\d{2}/ })).toHaveCount(0)
+  })
+})
+
+// MH-274: a hiker picks a suitable menu, then books that meal time in one click
+test.describe('MH-274 — from a meal time to Book a table', () => {
+  test('Book this meal opens Book a table on that day, with that slot chosen', async ({ page }) => {
+    const date = farFutureDay()
+    const menuName = `MH274 Book ${randomUUID().slice(0, 8)}`
+
+    await signInEmployee(page)
+    const patate = await getDish(page, 'Patate al Forno con Rosmarino')
+    const menuId = await createMenu(page, menuName, [patate.id])
+    const tables = (await (await page.request.get('/api/v1/tables')).json()) as { id: number; code: string }[]
+    const t3 = tables.find((table) => table.code === 'T3')
+    expect(t3, 'seed table T3 must exist').toBeDefined()
+    const slot = await page.request.post('/api/v1/slots', {
+      data: { date, from: '19:00', to: '21:00', tableIds: [t3!.id], menuIds: [menuId] },
+    })
+    expect(slot.status(), await slot.text()).toBe(201)
+
+    await openAsGuest(page)
+    await selectDay(page, date)
+    const dinner = page.getByRole('region', { name: 'Meal 19:00–21:00' })
+    await expect(dinner.getByRole('article', { name: menuName })).toBeVisible()
+    await dinner.getByRole('link', { name: 'Book a table for 19:00–21:00' }).click()
+
+    await expect(page).toHaveURL(/\/booking$/)
+    const chosen = page.getByRole('group', { name: 'Time slot' }).getByRole('button', { name: /19:00–21:00/ })
+    await expect(chosen).toHaveAttribute('aria-pressed', 'true')
   })
 })

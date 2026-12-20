@@ -11,7 +11,12 @@ interface ConfirmDialogProps {
   icon?: IconName;
   onConfirm: () => void;
   onCancel: () => void;
+  // optional fields between the message and the buttons, e.g. a reason (story MH-15)
+  children?: ReactNode;
 }
+
+// what Tab can reach inside the dialog
+const FOCUSABLE = "button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled])";
 
 /**
  * Asks the user to confirm an action before it happens (MH-180).
@@ -27,11 +32,13 @@ export default function ConfirmDialog({
   icon = "warning",
   onConfirm,
   onCancel,
+  children,
 }: ConfirmDialogProps) {
   const titleId = useId();
   const messageId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   // latest onCancel, so a new function from the parent does not re-run the effect below
   const onCancelRef = useRef(onCancel);
 
@@ -50,17 +57,28 @@ export default function ConfirmDialog({
         onCancelRef.current();
         return;
       }
-      // keep the focus on the two buttons while the dialog is open
+      // keep the focus inside the dialog while it is open: after the last field, back to the first
       if (event.key === "Tab") {
         event.preventDefault();
-        const next = document.activeElement === cancelRef.current ? confirmRef.current : cancelRef.current;
-        next?.focus();
+        const items = Array.from(boxRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
+        const current = items.indexOf(document.activeElement as HTMLElement);
+        const step = event.shiftKey ? -1 : 1;
+        const next = current === -1 ? 0 : (current + step + items.length) % items.length;
+        items[next]?.focus();
+      }
+    }
+
+    function handleMouseDown(event: MouseEvent) {
+      if (event.target === backdropRef.current) {
+        onCancelRef.current();
       }
     }
 
     document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleMouseDown);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleMouseDown);
       previouslyFocused?.focus?.();
     };
   }, [open]);
@@ -70,12 +88,11 @@ export default function ConfirmDialog({
   // rendered in <body> so that the fixed overlay is not trapped inside the navbar
   return createPortal(
     <div
+      ref={backdropRef}
       className="fixed inset-0 z-[100] flex items-center justify-center bg-stone-900/50 px-4 backdrop-blur-xs"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onCancel();
-      }}
     >
       <div
+        ref={boxRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -96,6 +113,8 @@ export default function ConfirmDialog({
           </div>
         </div>
 
+        {children && <div className="mt-4">{children}</div>}
+
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button
             ref={cancelRef}
@@ -106,7 +125,6 @@ export default function ConfirmDialog({
             {cancelLabel}
           </button>
           <button
-            ref={confirmRef}
             type="button"
             onClick={onConfirm}
             className="inline-flex items-center justify-center rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-500 cursor-pointer"

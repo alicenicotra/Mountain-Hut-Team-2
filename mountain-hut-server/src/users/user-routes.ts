@@ -1,3 +1,6 @@
+import { findAccountConflict } from "#src/users/account-conflicts";
+import { createPasswordResetUrl } from "#src/auth/password-reset-url";
+import { errorSchema } from "#src/shared/schemas";
 import type { FastifyPluginAsync } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { StatusCodes } from "http-status-codes";
@@ -11,13 +14,9 @@ import {
   userResponseSchema,
   userCreationSchema,
 } from "./user-schema.ts";
-import { PasswordResetRepository } from "../auth/auth-repository.ts";
 import { renderTemporaryAccountEmail } from "../notifications/utils.ts";
 import { emailSender } from "../notifications/sender.ts";
-import { env } from "../config.ts";
 import { requireStaff } from "#src/shared/hooks/require-role";
-
-const PHONE_TAKEN = { error: "An account with this phone number already exists" };
 
 export const userRoutes: FastifyPluginAsync = async (server) => {
   const typed = server.withTypeProvider<ZodTypeProvider>();
@@ -30,21 +29,25 @@ export const userRoutes: FastifyPluginAsync = async (server) => {
         tags: ["Users"],
         summary: "Search users",
         description:
-          "Roles: `EMPLOYEE`, `WARDEN`. Searches users by name/surname, email, or phone number.",
+          "Roles: `EMPLOYEE`, `WARDEN`. Searches users by name/surname, email, or phone number (whole values). " +
+          "With `q`, searches while typing: every word must start the name, surname or email (case-insensitive), " +
+          "or the digits must be part of the phone number. At most 20 users, sorted by surname and name.",
         querystring: getUserQuerySchema,
         response: {
           [StatusCodes.OK]: z.array(userResponseSchema),
-          [StatusCodes.UNAUTHORIZED]: z.object({ error: z.string() }),
-          [StatusCodes.FORBIDDEN]: z.object({ error: z.string() }),
-          [StatusCodes.NOT_FOUND]: z.object({ error: z.string() }),
+          [StatusCodes.UNAUTHORIZED]: errorSchema,
+          [StatusCodes.FORBIDDEN]: errorSchema,
+          [StatusCodes.NOT_FOUND]: errorSchema,
         },
       },
     },
     async (request, reply) => {
-      const { email, name, surname, phoneNumber } = request.query;
+      const { q, email, name, surname, phoneNumber } = request.query;
 
       let users: User[] | null = null;
-      if (name || surname) {
+      if (q) {
+        users = await UserRepository.searchUsers(q);
+      } else if (name || surname) {
         users = await UserRepository.getUsersByName(name, surname);
       } else if (email) {
         const user = await UserRepository.getUserByEmail(email);
@@ -78,8 +81,8 @@ export const userRoutes: FastifyPluginAsync = async (server) => {
         body: userCreationSchema,
         response: {
           [StatusCodes.CREATED]: userResponseSchema,
-          [StatusCodes.CONFLICT]: z.object({ error: z.string() }),
-          [StatusCodes.FORBIDDEN]: z.object({ error: z.string() }),
+          [StatusCodes.CONFLICT]: errorSchema,
+          [StatusCodes.FORBIDDEN]: errorSchema,
         },
       },
     },
@@ -97,13 +100,8 @@ export const userRoutes: FastifyPluginAsync = async (server) => {
       }
 
       if (body.type === "THROWAWAY") {
-        // MH-183: one account per phone number, so the staff phone search finds the right hiker
-        if (
-          body.phoneNumber &&
-          (await UserRepository.getUserByPhoneNumber(body.phoneNumber))
-        ) {
-          return reply.code(StatusCodes.CONFLICT).send(PHONE_TAKEN);
-        }
+        const conflict = await findAccountConflict(null, body.phoneNumber || null);
+        if (conflict) return reply.code(StatusCodes.CONFLICT).send({ error: conflict });
 
         const newUser = await UserRepository.saveUser({
           email: null,
@@ -121,18 +119,8 @@ export const userRoutes: FastifyPluginAsync = async (server) => {
           .send(userResponseSchema.parse(newUser));
       }
 
-      // The email is checked first, so the usual conflict is reported as before
-      const existingUser = await UserRepository.getUserByEmail(body.email);
-      if (existingUser) {
-        return reply
-          .code(StatusCodes.CONFLICT)
-          .send({ error: "An account with this email already exists" });
-      }
-
-      // MH-183: one account per phone number, so the staff phone search finds the right hiker
-      if (await UserRepository.getUserByPhoneNumber(body.phoneNumber)) {
-        return reply.code(StatusCodes.CONFLICT).send(PHONE_TAKEN);
-      }
+      const conflict = await findAccountConflict(body.email, body.phoneNumber);
+      if (conflict) return reply.code(StatusCodes.CONFLICT).send({ error: conflict });
 
       const rawPassword =
         body.type === "TEMPORARY"
@@ -153,10 +141,7 @@ export const userRoutes: FastifyPluginAsync = async (server) => {
 
       // send mail with randomly generated password to temporary users
       if (body.type === "TEMPORARY" && newUser.email && rawPassword) {
-        const plainToken = await PasswordResetRepository.createToken(
-          newUser.id,
-        );
-        const resetUrl = `${env.APP_URL}/reset-password?token=${plainToken}`;
+        const resetUrl = await createPasswordResetUrl(newUser.id);
         const { text, html } = renderTemporaryAccountEmail(
           newUser.name,
           rawPassword,

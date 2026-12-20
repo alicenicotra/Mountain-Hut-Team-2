@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { Client } from "@libsql/client";
 import argon2 from "argon2";
 import {
@@ -6,7 +14,7 @@ import {
   dishAllergenTable,
   dishesTable,
   usersTable,
-} from "../../../src/db/schema.ts";
+} from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
 
 /**
@@ -16,19 +24,22 @@ import { resetTestDatabase } from "../../test-database.ts";
  * them from GET /meals, as the story's "user" would.
  * Dishes and allergens have no API yet, so they are inserted as the catalog.
  */
-vi.mock("../../../src/db/database.ts", async () => {
+vi.mock("#src/db/database", async () => {
   const { createIsolatedTestDatabase } = await import("../../test-database.ts");
   const { db, client, cleanup } = createIsolatedTestDatabase();
   return { db, __testClient: client, __testCleanup: cleanup };
 });
 
-const { db, __testClient: client, __testCleanup: cleanup } =
-  (await import("../../../src/db/database.ts")) as unknown as {
-    db: typeof import("../../../src/db/database.ts")["db"];
-    __testClient: Client;
-    __testCleanup: () => void;
-  };
-const { buildApp } = await import("../../../src/server.ts");
+const {
+  db,
+  __testClient: client,
+  __testCleanup: cleanup,
+} = (await import("#src/db/database")) as unknown as {
+  db: (typeof import("#src/db/database"))["db"];
+  __testClient: Client;
+  __testCleanup: () => void;
+};
+const { buildApp } = await import("#src/server");
 const app = buildApp({ logger: false });
 
 const PASSWORD = "meal-flow-test";
@@ -50,7 +61,10 @@ async function login(email: string) {
     payload: { email, password: PASSWORD },
   });
   expect(response.statusCode).toBe(200);
-  return [response.headers["set-cookie"]].flat().map((c) => String(c).split(";")[0]).join("; ");
+  return [response.headers["set-cookie"]]
+    .flat()
+    .map((c) => String(c).split(";")[0])
+    .join("; ");
 }
 
 async function createMenu(name: string, dishes: number[]) {
@@ -86,17 +100,39 @@ beforeEach(async () => {
   await resetTestDatabase(client);
   const passwordHash = await argon2.hash(PASSWORD);
   await db.insert(usersTable).values([
-    { email: "staff@meal.test", passwordHash, name: "Erin", surname: "Staff", type: "EMPLOYEE" },
-    { email: "anna@meal.test", passwordHash, name: "Anna", surname: "Alpine", type: "HIKER" },
+    {
+      email: "staff@meal.test",
+      passwordHash,
+      name: "Erin",
+      surname: "Staff",
+      type: "EMPLOYEE",
+    },
+    {
+      email: "anna@meal.test",
+      passwordHash,
+      name: "Anna",
+      surname: "Alpine",
+      type: "HIKER",
+    },
   ]);
   await db.insert(allergensTable).values([
     { id: MILK, name: "Milk" },
     { id: GLUTEN, name: "Gluten" },
   ]);
   await db.insert(dishesTable).values([
-    { id: POLENTA, name: "Polenta", description: "With mushrooms", course: "MAIN" },
+    {
+      id: POLENTA,
+      name: "Polenta",
+      description: "With mushrooms",
+      course: "MAIN",
+    },
     { id: STRUDEL, name: "Strudel", description: null, course: "DESSERT" },
-    { id: TAGLIERE, name: "Tagliere", description: "Local cheese", course: "APPETIZER" },
+    {
+      id: TAGLIERE,
+      name: "Tagliere",
+      description: "Local cheese",
+      course: "APPETIZER",
+    },
   ]);
   await db.insert(dishAllergenTable).values([
     { dishId: STRUDEL, allergenId: MILK },
@@ -114,7 +150,11 @@ afterAll(async () => {
 
 describe("MH-11 view meal details: menus defined by staff, read by a guest", () => {
   it("shows a guest the menu that staff specified for a slot, with dishes and allergens", async () => {
-    const alpino = await createMenu("Menu Alpino", [STRUDEL, POLENTA, TAGLIERE]);
+    const alpino = await createMenu("Menu Alpino", [
+      STRUDEL,
+      POLENTA,
+      TAGLIERE,
+    ]);
     const light = await createMenu("Menu Leggero", [POLENTA]);
     const slot = await createSlot(DAY, "12:00", "14:00", [alpino, light]);
     expect(slot.statusCode).toBe(201);
@@ -187,7 +227,9 @@ describe("MH-11 view meal details: menus defined by staff, read by a guest", () 
   it("stops showing a menu that staff cancel, but keeps its meal time", async () => {
     const alpino = await createMenu("Menu Alpino", [STRUDEL]);
     const light = await createMenu("Menu Leggero", [POLENTA]);
-    expect((await createSlot(DAY, "19:00", "21:00", [alpino, light])).statusCode).toBe(201);
+    expect(
+      (await createSlot(DAY, "19:00", "21:00", [alpino, light])).statusCode,
+    ).toBe(201);
 
     const cancel = await app.inject({
       method: "DELETE",
@@ -199,10 +241,16 @@ describe("MH-11 view meal details: menus defined by staff, read by a guest", () 
     const meals = (await getMeals(DAY)).json();
     expect(meals).toHaveLength(1);
     expect(meals[0].from).toBe("19:00");
-    expect(meals[0].menus.map((menu: { name: string }) => menu.name)).toEqual(["Menu Leggero"]);
+    expect(meals[0].menus.map((menu: { name: string }) => menu.name)).toEqual([
+      "Menu Leggero",
+    ]);
 
     // Once its last menu is canceled, the meal time is still listed, with no menu
-    await app.inject({ method: "DELETE", url: `/api/v1/menus/${light}`, headers: { cookie: staff } });
+    await app.inject({
+      method: "DELETE",
+      url: `/api/v1/menus/${light}`,
+      headers: { cookie: staff },
+    });
     const after = (await getMeals(DAY)).json();
     expect(after).toHaveLength(1);
     expect(after[0].menus).toEqual([]);
@@ -211,7 +259,10 @@ describe("MH-11 view meal details: menus defined by staff, read by a guest", () 
   it("does not create a slot with a menu that does not exist", async () => {
     const alpino = await createMenu("Menu Alpino", [POLENTA]);
 
-    const response = await createSlot(DAY, "12:00", "14:00", [alpino, alpino + 100]);
+    const response = await createSlot(DAY, "12:00", "14:00", [
+      alpino,
+      alpino + 100,
+    ]);
 
     expect(response.statusCode).toBe(404);
     expect((await getMeals(DAY)).json()).toEqual([]);
@@ -219,7 +270,9 @@ describe("MH-11 view meal details: menus defined by staff, read by a guest", () 
 
   it("shows the same meals to every user: guests, hikers and staff", async () => {
     const alpino = await createMenu("Menu Alpino", [STRUDEL, POLENTA]);
-    expect((await createSlot(DAY, "12:00", "14:00", [alpino])).statusCode).toBe(201);
+    expect((await createSlot(DAY, "12:00", "14:00", [alpino])).statusCode).toBe(
+      201,
+    );
     const hiker = await login("anna@meal.test");
 
     const guest = await getMeals(DAY);
@@ -247,13 +300,22 @@ describe("MH-11 view meal details: menus defined by staff, read by a guest", () 
     const before = `${nextYear}-07-14`;
     const after = `${nextYear}-07-16`;
     for (const date of [before, DAY, after]) {
-      expect((await createSlot(date, "19:00", "21:00", [alpino])).statusCode).toBe(201);
+      expect(
+        (await createSlot(date, "19:00", "21:00", [alpino])).statusCode,
+      ).toBe(201);
     }
-    expect((await createSlot(DAY, "12:00", "14:00", [alpino])).statusCode).toBe(201);
+    expect((await createSlot(DAY, "12:00", "14:00", [alpino])).statusCode).toBe(
+      201,
+    );
 
     const meals = (await getMeals(DAY)).json();
 
-    expect(meals.map((meal: { date: string; from: string }) => [meal.date, meal.from])).toEqual([
+    expect(
+      meals.map((meal: { date: string; from: string }) => [
+        meal.date,
+        meal.from,
+      ]),
+    ).toEqual([
       [DAY, "12:00"],
       [DAY, "19:00"],
     ]);

@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { Client } from "@libsql/client";
 import {
   allergensTable,
@@ -8,26 +16,29 @@ import {
   menusTable,
   timeSlotMenuTable,
   timeSlotTable,
-} from "../../../src/db/schema.ts";
+} from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
 
 /**
  * MH-133: integration tests for the meal details API (MH-11), through the
  * real route and a temporary SQLite database: local.db is never touched.
  */
-vi.mock("../../../src/db/database.ts", async () => {
+vi.mock("#src/db/database", async () => {
   const { createIsolatedTestDatabase } = await import("../../test-database.ts");
   const { db, client, cleanup } = createIsolatedTestDatabase();
   return { db, __mealTestClient: client, __mealTestCleanup: cleanup };
 });
 
-const { db, __mealTestClient: client, __mealTestCleanup: cleanup } =
-  (await import("../../../src/db/database.ts")) as unknown as {
-    db: typeof import("../../../src/db/database.ts")["db"];
-    __mealTestClient: Client;
-    __mealTestCleanup: () => void;
-  };
-const { buildApp } = await import("../../../src/server.ts");
+const {
+  db,
+  __mealTestClient: client,
+  __mealTestCleanup: cleanup,
+} = (await import("#src/db/database")) as unknown as {
+  db: (typeof import("#src/db/database"))["db"];
+  __mealTestClient: Client;
+  __mealTestCleanup: () => void;
+};
+const { buildApp } = await import("#src/server");
 const app = buildApp({ logger: false });
 
 const DAY = "2030-06-15";
@@ -53,7 +64,12 @@ async function seedMeals() {
   await db.insert(dishesTable).values([
     { id: 1, name: "Strudel", description: "Apple strudel", course: "DESSERT" },
     { id: 2, name: "Canederli", description: null, course: "MAIN" },
-    { id: 3, name: "Tagliere", description: "Cold cuts and cheese", course: "APPETIZER" },
+    {
+      id: 3,
+      name: "Tagliere",
+      description: "Cold cuts and cheese",
+      course: "APPETIZER",
+    },
     { id: 4, name: "Patate", description: null, course: "SIDE" },
   ]);
   await db.insert(dishAllergenTable).values([
@@ -107,16 +123,14 @@ describe("MH-133 GET /api/v1/meals", () => {
 
     expect(res.statusCode).toBe(200);
     const meals = res.json();
-    expect(meals.map((m: { from: string; to: string }) => `${m.from}-${m.to}`)).toEqual([
-      "08:00-09:00",
-      "12:00-14:00",
-      "19:00-21:00",
-    ]);
-    expect(meals.map((m: { menus: { name: string }[] }) => m.menus.map((menu) => menu.name))).toEqual([
-      [],
-      ["Menu Alpino"],
-      ["Menu Alpino", "Menu Cacciatore"],
-    ]);
+    expect(
+      meals.map((m: { from: string; to: string }) => `${m.from}-${m.to}`),
+    ).toEqual(["08:00-09:00", "12:00-14:00", "19:00-21:00"]);
+    expect(
+      meals.map((m: { menus: { name: string }[] }) =>
+        m.menus.map((menu) => menu.name),
+      ),
+    ).toEqual([[], ["Menu Alpino"], ["Menu Alpino", "Menu Cacciatore"]]);
     expect(meals[1]).toMatchObject({ slotId: 2, date: DAY });
   });
 
@@ -124,7 +138,11 @@ describe("MH-133 GET /api/v1/meals", () => {
     const [, lunch] = (await getMeals(`?date=${DAY}`)).json();
     const [alpino] = lunch.menus;
 
-    expect(alpino).toMatchObject({ id: 1, name: "Menu Alpino", type: "TEMPLATE" });
+    expect(alpino).toMatchObject({
+      id: 1,
+      name: "Menu Alpino",
+      type: "TEMPLATE",
+    });
     expect(alpino.dishes.map((d: { name: string }) => d.name)).toEqual([
       "Tagliere",
       "Canederli",
@@ -142,7 +160,11 @@ describe("MH-133 GET /api/v1/meals", () => {
         { id: 3, name: "Wheat" },
       ],
     });
-    expect(alpino.dishes[2]).toMatchObject({ name: "Patate", description: null, allergens: [] });
+    expect(alpino.dishes[2]).toMatchObject({
+      name: "Patate",
+      description: null,
+      allergens: [],
+    });
   });
 
   it("gives each menu all the allergens of its dishes, so a party can pick a suitable one", async () => {
@@ -160,14 +182,20 @@ describe("MH-133 GET /api/v1/meals", () => {
   it("leaves out canceled menus", async () => {
     const [, lunch] = (await getMeals(`?date=${DAY}`)).json();
 
-    expect(lunch.menus.map((m: { name: string }) => m.name)).not.toContain("Menu Vecchio");
+    expect(lunch.menus.map((m: { name: string }) => m.name)).not.toContain(
+      "Menu Vecchio",
+    );
   });
 
   it("returns only the meal times of the requested day", async () => {
     const meals = (await getMeals(`?date=${OTHER_DAY}`)).json();
 
     expect(meals).toHaveLength(1);
-    expect(meals[0]).toMatchObject({ slotId: 3, from: "12:00", menus: [{ name: "Menu Alpino" }] });
+    expect(meals[0]).toMatchObject({
+      slotId: 3,
+      from: "12:00",
+      menus: [{ name: "Menu Alpino" }],
+    });
   });
 
   it("returns an empty list for a day without meal times", async () => {

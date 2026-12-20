@@ -8,7 +8,6 @@ import {
   it,
   vi,
 } from "vitest";
-import type { Client } from "@libsql/client";
 import argon2 from "argon2";
 import { asc, eq } from "drizzle-orm";
 import {
@@ -16,35 +15,20 @@ import {
   scheduledNotificationDeliveriesTable,
   scheduledNotificationsTable,
   usersTable,
-} from "../../../src/db/schema.ts";
+} from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
+import { loginAndGetCookie } from "../helpers/auth.ts";
+import { getMockedDatabase } from "../helpers/db.ts";
 
-vi.mock("../../../src/db/database.ts", async () => {
-  const { createIsolatedTestDatabase } = await import(
-    "../../test-database.ts"
-  );
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return {
-    db,
-    __overdueIntClient: client,
-    __overdueIntCleanup: cleanup,
-  };
+vi.mock("#src/db/database", async () => {
+  const { createMockDatabaseModule } = await import("../helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const {
-  db: testDb,
-  __overdueIntClient: client,
-  __overdueIntCleanup: cleanup,
-} = (await import("../../../src/db/database.ts")) as unknown as {
-  db: typeof import("../../../src/db/database.ts")["db"];
-  __overdueIntClient: Client;
-  __overdueIntCleanup: () => void;
-};
-const { emailSender } = await import("../../../src/notifications/sender.ts");
-const { createOverdueScheduler } = await import(
-  "../../../src/hikes/overdue-scheduler.ts"
-);
-const { buildApp } = await import("../../../src/server.ts");
+const { db: testDb, client, cleanup } = await getMockedDatabase();
+const { emailSender } = await import("#src/notifications/sender");
+const { createOverdueScheduler } = await import("#src/hikes/overdue-scheduler");
+const { buildApp } = await import("#src/server");
 
 const app = buildApp({ logger: false });
 const PASSWORD = "overdue-int-password";
@@ -73,16 +57,7 @@ function request(
 }
 
 async function login(email: string): Promise<string> {
-  const res = await request("POST", "/api/v1/auth/login", "", {
-    email,
-    password: PASSWORD,
-  });
-  expect(res.statusCode).toBe(200);
-  return [res.headers["set-cookie"]]
-    .flat()
-    .filter((value): value is string => typeof value === "string")
-    .map((value) => value.split(";")[0])
-    .join("; ");
+  return loginAndGetCookie(app, email, PASSWORD);
 }
 
 async function registerHikeAt(nowMs: number) {
@@ -184,7 +159,13 @@ describe("MH-123: Overdue hikes full lifecycle integration tests (MH-24)", () =>
     await scheduler.runOnce();
     expect(sendSpy).not.toHaveBeenCalled();
     expect(
-      (await request("GET", "/api/v1/hikes/overdue-notifications", employeeCookie)).json(),
+      (
+        await request(
+          "GET",
+          "/api/v1/hikes/overdue-notifications",
+          employeeCookie,
+        )
+      ).json(),
     ).toEqual([]);
 
     // At +2h: sequenceNumber 1 fires, emails warden, and appears in staff GET
@@ -231,7 +212,13 @@ describe("MH-123: Overdue hikes full lifecycle integration tests (MH-24)", () =>
     expect(markRes.statusCode).toBe(200);
     expect(markRes.json()).toEqual({ id: alerts[0].id, read: true });
     expect(
-      (await request("GET", "/api/v1/hikes/overdue-notifications", employeeCookie)).json(),
+      (
+        await request(
+          "GET",
+          "/api/v1/hikes/overdue-notifications",
+          employeeCookie,
+        )
+      ).json(),
     ).toEqual([]);
 
     // Hiker confirms safe arrival -> remaining PENDING jobs become CANCELLED
@@ -295,7 +282,9 @@ describe("MH-123: Overdue hikes full lifecycle integration tests (MH-24)", () =>
     ]);
 
     // Delivery failure was recorded, AND in-app alert was still created for staff
-    const deliveries = await testDb.select().from(scheduledNotificationDeliveriesTable);
+    const deliveries = await testDb
+      .select()
+      .from(scheduledNotificationDeliveriesTable);
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0]).toMatchObject({
       recipientEmail: "warden@example.com",
@@ -326,16 +315,54 @@ describe("MH-123: Overdue hikes full lifecycle integration tests (MH-24)", () =>
     // Completing the hike hides its unread alert from GET /overdue-notifications
     await request("PATCH", `/api/v1/hikes/${hike.id}/complete`, hikerCookie);
     expect(
-      (await request("GET", "/api/v1/hikes/overdue-notifications", employeeCookie)).json(),
+      (
+        await request(
+          "GET",
+          "/api/v1/hikes/overdue-notifications",
+          employeeCookie,
+        )
+      ).json(),
     ).toEqual([]);
   });
 
   it("enforces staff-only access and 404/400 on overdue notification endpoints", async () => {
-    expect((await request("GET", "/api/v1/hikes/overdue-notifications")).statusCode).toBe(401);
-    expect((await request("GET", "/api/v1/hikes/overdue-notifications", hikerCookie)).statusCode).toBe(403);
-    expect((await request("PATCH", "/api/v1/hikes/overdue-notifications/1/read")).statusCode).toBe(401);
-    expect((await request("PATCH", "/api/v1/hikes/overdue-notifications/1/read", hikerCookie)).statusCode).toBe(403);
-    expect((await request("PATCH", "/api/v1/hikes/overdue-notifications/abc/read", employeeCookie)).statusCode).toBe(400);
-    expect((await request("PATCH", "/api/v1/hikes/overdue-notifications/9999/read", employeeCookie)).statusCode).toBe(404);
+    expect(
+      (await request("GET", "/api/v1/hikes/overdue-notifications")).statusCode,
+    ).toBe(401);
+    expect(
+      (await request("GET", "/api/v1/hikes/overdue-notifications", hikerCookie))
+        .statusCode,
+    ).toBe(403);
+    expect(
+      (await request("PATCH", "/api/v1/hikes/overdue-notifications/1/read"))
+        .statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await request(
+          "PATCH",
+          "/api/v1/hikes/overdue-notifications/1/read",
+          hikerCookie,
+        )
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await request(
+          "PATCH",
+          "/api/v1/hikes/overdue-notifications/abc/read",
+          employeeCookie,
+        )
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await request(
+          "PATCH",
+          "/api/v1/hikes/overdue-notifications/9999/read",
+          employeeCookie,
+        )
+      ).statusCode,
+    ).toBe(404);
   });
 });

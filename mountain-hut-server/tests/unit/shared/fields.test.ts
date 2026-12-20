@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { emailField, nameField, phoneField, phoneFormat } from "#src/shared/fields";
+import {
+  emailField,
+  nameField,
+  phoneField,
+  phoneFormat,
+} from "#src/shared/fields";
 
 describe("MH-183 shared fields", () => {
   describe("emailField", () => {
     it("lowercases and trims emails", () => {
-      expect(emailField.parse("  Mario.Rossi@Example.com ")).toBe("mario.rossi@example.com");
+      expect(emailField.parse("  Mario.Rossi@Example.com ")).toBe(
+        "mario.rossi@example.com",
+      );
     });
 
     it.each(["not-an-email", "", "   "])("rejects %s", (email) => {
@@ -19,9 +26,12 @@ describe("MH-183 shared fields", () => {
       expect(name.parse("  Anna  ")).toBe("Anna");
     });
 
-    it.each(["", " ", "     "])("rejects a name made only of spaces (%j)", (value) => {
-      expect(name.safeParse(value).success).toBe(false);
-    });
+    it.each(["", " ", "     "])(
+      "rejects a name made only of spaces (%j)",
+      (value) => {
+        expect(name.safeParse(value).success).toBe(false);
+      },
+    );
   });
 
   it("phoneFormat keeps the number as typed", () => {
@@ -38,10 +48,11 @@ describe("MH-183 shared fields", () => {
       expect(phoneField.parse(input)).toBe(stored);
     });
 
-    it.each(["abc", "12", "+39 abc 123", "++39333", "   "])("rejects %s", (value) => {
-      expect(phoneField.safeParse(value).success).toBe(false);
-    });
+    it.each(["abc", "12", "+39 abc 123", "++39333", "   "])(
+      "rejects %s",
+      (value) => {
+        expect(phoneField.safeParse(value).success).toBe(false);
+      },
+    );
   });
-
-
 });

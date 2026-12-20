@@ -1,11 +1,6 @@
-import { test, expect, type Page } from '@playwright/test'
-
-// "YYYY-MM-DD" in local time
-function toDateString(d: Date): string {
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mm}-${dd}`
-}
+import { test, expect } from '@playwright/test'
+import { clickNavMenuItem } from './navbar.ts'
+import { bookTable, registerAndLoginHiker } from '../utils.ts'
 
 function getEditableDate(): Date {
   const editable = new Date()
@@ -13,55 +8,15 @@ function getEditableDate(): Date {
   return editable
 }
 
-/** Registers a new hiker via API and logs in through the UI */
-async function registerAndLoginHiker(page: Page, testName: string) {
-  const id = Date.now() + Math.floor(Math.random() * 1000)
-  const email = `e2e.${testName}.${id}@example.com`
-  const password = 'Password123!'
-
-  const res = await page.request.post('/api/v1/auth/register', {
-    data: {
-      email,
-      password,
-      name: 'E2E',
-      surname: 'Tester',
-      phoneNumber: `+39333${String(id).slice(-7)}`,
-      type: 'HIKER',
-    },
-  })
-  expect(res.status()).toBe(201)
-
-  await page.goto('/login')
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
-  await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page).toHaveURL(/\/booking/)
-}
-
-/** Books a table four days ahead through the booking page */
-async function bookTable(page: Page, slotRegex: RegExp, partySize: number) {
-  const editable = getEditableDate()
-  if (editable.getMonth() !== new Date().getMonth()) {
-    await page.getByRole('button', { name: /next month/i }).click()
-  }
-  await page.locator(`[data-day="${toDateString(editable)}"] button`).click()
-
-  await page.getByRole('spinbutton', { name: 'Party size' }).fill(String(partySize))
-  await page.getByRole('button', { name: slotRegex }).click()
-  await page.getByRole('button', { name: 'Book', exact: true }).click()
-
-  await expect(page.getByRole('heading', { name: 'Booking confirmed' })).toBeVisible()
-}
-
 test.describe('MH-06: Change a booking E2E tests', () => {
   test.describe.configure({ mode: 'serial' })
 
   test('hiker changes party size on an existing booking', async ({ page }) => {
-    await registerAndLoginHiker(page, 'change-party')
-    await bookTable(page, /12:00/, 2)
+    await registerAndLoginHiker(page)
+    await bookTable(page, { date: getEditableDate(), slot: /12:00/, partySize: 2 })
 
     // Navigate to My bookings
-    await page.getByRole('navigation').getByRole('link', { name: 'My bookings' }).click()
+    await clickNavMenuItem(page, 'User menu', 'My bookings')
     await expect(page).toHaveURL(/\/my-bookings/)
     await expect(page.getByRole('heading', { name: 'My bookings' })).toBeVisible()
 
@@ -85,11 +40,11 @@ test.describe('MH-06: Change a booking E2E tests', () => {
   })
 
   test('hiker changes time slot on an existing booking', async ({ page }) => {
-    await registerAndLoginHiker(page, 'change-slot')
-    await bookTable(page, /12:00/, 2)
+    await registerAndLoginHiker(page)
+    await bookTable(page, { date: getEditableDate(), slot: /12:00/, partySize: 2 })
 
     // Navigate to My bookings
-    await page.getByRole('navigation').getByRole('link', { name: 'My bookings' }).click()
+    await clickNavMenuItem(page, 'User menu', 'My bookings')
     await expect(page).toHaveURL(/\/my-bookings/)
     await expect(page.getByText('12:00–13:00 · 2 people')).toBeVisible()
 
@@ -109,8 +64,8 @@ test.describe('MH-06: Change a booking E2E tests', () => {
   })
 
   test('hiker cancels editing without applying changes', async ({ page }) => {
-    await registerAndLoginHiker(page, 'cancel-edit')
-    await bookTable(page, /12:00/, 2)
+    await registerAndLoginHiker(page)
+    await bookTable(page, { date: getEditableDate(), slot: /12:00/, partySize: 2 })
 
     await page.goto('/my-bookings')
     await expect(page.getByText('12:00–13:00 · 2 people')).toBeVisible()
@@ -129,8 +84,8 @@ test.describe('MH-06: Change a booking E2E tests', () => {
   })
 
   test('shows validation error when attempting to save with no changes', async ({ page }) => {
-    await registerAndLoginHiker(page, 'no-changes')
-    await bookTable(page, /12:00/, 2)
+    await registerAndLoginHiker(page)
+    await bookTable(page, { date: getEditableDate(), slot: /12:00/, partySize: 2 })
 
     await page.goto('/my-bookings')
 
@@ -143,10 +98,10 @@ test.describe('MH-06: Change a booking E2E tests', () => {
   })
 
   test('hiker adds and updates allergy/intolerance notes on an existing booking', async ({ page }) => {
-    await registerAndLoginHiker(page, 'change-notes')
-    await bookTable(page, /12:00/, 2)
+    await registerAndLoginHiker(page)
+    await bookTable(page, { date: getEditableDate(), slot: /12:00/, partySize: 2 })
 
-    await page.getByRole('navigation').getByRole('link', { name: 'My bookings' }).click()
+    await clickNavMenuItem(page, 'User menu', 'My bookings')
     await expect(page).toHaveURL(/\/my-bookings/)
 
     await page.getByRole('button', { name: 'Change' }).click()

@@ -7,12 +7,12 @@ import {
   validatorCompiler,
 } from "fastify-type-provider-zod";
 
-import { authRoutes } from "../../../src/auth/auth-routes.ts";
-import { UserRepository } from "../../../src/users/user-repository.ts";
-import { PasswordResetRepository } from "../../../src/auth/auth-repository.ts";
-import { emailSender } from "../../../src/notifications/sender.ts";
+import { authRoutes } from "#src/auth/auth-routes";
+import { UserRepository } from "#src/users/user-repository";
+import { PasswordResetRepository } from "#src/auth/auth-repository";
+import { emailSender } from "#src/notifications/sender";
 
-vi.mock("../../../src/users/user-repository.ts", () => ({
+vi.mock("#src/users/user-repository", () => ({
   UserRepository: {
     getUserByEmail: vi.fn(),
     saveUser: vi.fn(),
@@ -21,7 +21,7 @@ vi.mock("../../../src/users/user-repository.ts", () => ({
   },
 }));
 
-vi.mock("../../../src/auth/auth-repository.ts", () => ({
+vi.mock("#src/auth/auth-repository", () => ({
   PasswordResetRepository: {
     createToken: vi.fn(),
     findValidToken: vi.fn(),
@@ -29,7 +29,7 @@ vi.mock("../../../src/auth/auth-repository.ts", () => ({
   },
 }));
 
-vi.mock("../../../src/notifications/sender.ts", () => ({
+vi.mock("#src/notifications/sender", () => ({
   emailSender: {
     send: vi.fn().mockResolvedValue(undefined),
   },

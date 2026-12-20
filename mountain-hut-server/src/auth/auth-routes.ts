@@ -1,10 +1,12 @@
+import { findAccountConflict } from "#src/users/account-conflicts";
+import { createPasswordResetUrl } from "#src/auth/password-reset-url";
+import { errorSchema } from "#src/shared/schemas";
 import type { FastifyPluginAsync } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import argon2 from "argon2";
 import { StatusCodes } from "http-status-codes";
 import { z } from "zod";
 
-import { env } from "#src/config";
 import { UserRepository } from "#src/users/user-repository";
 import { userResponseSchema } from "#src/users/user-schema";
 import {
@@ -34,29 +36,13 @@ export const authRoutes: FastifyPluginAsync = async (server) => {
         body: registerSchema,
         response: {
           [StatusCodes.CREATED]: userResponseSchema,
-          [StatusCodes.CONFLICT]: z.object({ error: z.string() }),
+          [StatusCodes.CONFLICT]: errorSchema,
         },
       },
     },
     async (request, reply) => {
-      const existingUser = await UserRepository.getUserByEmail(
-        request.body.email,
-      );
-      if (existingUser) {
-        return reply
-          .code(StatusCodes.CONFLICT)
-          .send({ error: "An account with this email already exists" });
-      }
-
-      // MH-183: one account per phone number, so the staff phone search finds the right hiker
-      const phoneOwner = await UserRepository.getUserByPhoneNumber(
-        request.body.phoneNumber,
-      );
-      if (phoneOwner) {
-        return reply
-          .code(StatusCodes.CONFLICT)
-          .send({ error: "An account with this phone number already exists" });
-      }
+      const conflict = await findAccountConflict(request.body.email, request.body.phoneNumber);
+      if (conflict) return reply.code(StatusCodes.CONFLICT).send({ error: conflict });
 
       const passwordHash = await argon2.hash(request.body.password);
       const user = await UserRepository.saveUser({
@@ -86,7 +72,7 @@ export const authRoutes: FastifyPluginAsync = async (server) => {
         description: "On success, the response sets the session cookie.",
         response: {
           [StatusCodes.OK]: userResponseSchema,
-          [StatusCodes.UNAUTHORIZED]: z.object({ error: z.string() }),
+          [StatusCodes.UNAUTHORIZED]: errorSchema,
         },
       },
     },
@@ -112,8 +98,7 @@ export const authRoutes: FastifyPluginAsync = async (server) => {
       request.session.set("userId", user.id);
 
       if (user.type === "TEMPORARY" && user.email) {
-        const plainToken = await PasswordResetRepository.createToken(user.id);
-        const resetUrl = `${env.APP_URL}/reset-password?token=${plainToken}`;
+        const resetUrl = await createPasswordResetUrl(user.id);
         const { text, html } = renderPasswordResetEmail(resetUrl, user.name);
 
         try {
@@ -203,8 +188,7 @@ export const authRoutes: FastifyPluginAsync = async (server) => {
       const user = await UserRepository.getUserByEmail(email);
 
       if (user && user.email && user.type !== "THROWAWAY") {
-        const plainToken = await PasswordResetRepository.createToken(user.id);
-        const resetUrl = `${env.APP_URL}/reset-password?token=${plainToken}`;
+        const resetUrl = await createPasswordResetUrl(user.id);
         const { text, html } = renderPasswordResetEmail(resetUrl, user.name);
 
         // fire-and-forget: don't leak timing info or fail the response on SMTP error
@@ -236,7 +220,7 @@ export const authRoutes: FastifyPluginAsync = async (server) => {
         body: resetPasswordSchema,
         response: {
           [StatusCodes.OK]: z.object({ message: z.string() }),
-          [StatusCodes.BAD_REQUEST]: z.object({ error: z.string() }),
+          [StatusCodes.BAD_REQUEST]: errorSchema,
         },
       },
     },

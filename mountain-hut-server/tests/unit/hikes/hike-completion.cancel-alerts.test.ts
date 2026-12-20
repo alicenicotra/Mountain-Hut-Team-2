@@ -6,23 +6,26 @@ import {
   hikesTable,
   scheduledNotificationsTable,
   usersTable,
-} from "../../../src/db/schema.ts";
-import { buildOverdueNotificationJobs } from "../../../src/hikes/overdue-notifications.ts";
+} from "#src/db/schema";
+import { buildOverdueNotificationJobs } from "#src/hikes/overdue-notifications";
 import { resetTestDatabase } from "../../test-database.ts";
 
-vi.mock("../../../src/db/database.ts", async () => {
+vi.mock("#src/db/database", async () => {
   const { createIsolatedTestDatabase } = await import("../../test-database.ts");
   const { db, client, cleanup } = createIsolatedTestDatabase();
   return { db, __testClient: client, __testCleanup: cleanup };
 });
 
-const { db, __testClient: client, __testCleanup: cleanup } =
-  (await import("../../../src/db/database.ts")) as unknown as {
-    db: typeof import("../../../src/db/database.ts")["db"];
-    __testClient: Client;
-    __testCleanup: () => void;
-  };
-const { completeHike } = await import("../../../src/hikes/hike-completion.ts");
+const {
+  db,
+  __testClient: client,
+  __testCleanup: cleanup,
+} = (await import("#src/db/database")) as unknown as {
+  db: (typeof import("#src/db/database"))["db"];
+  __testClient: Client;
+  __testCleanup: () => void;
+};
+const { completeHike } = await import("#src/hikes/hike-completion");
 
 const ANNA = 1;
 const BRUNO = 2;
@@ -58,8 +61,24 @@ async function statuses(hikeId: number) {
 beforeEach(async () => {
   await resetTestDatabase(client);
   await db.insert(usersTable).values([
-    { id: ANNA, email: "anna@example.com", passwordHash: "hash", name: "Anna", surname: "Alpine", type: "HIKER", phoneNumber: "+39000001" },
-    { id: BRUNO, email: "bruno@example.com", passwordHash: "hash", name: "Bruno", surname: "Neri", type: "HIKER", phoneNumber: "+39000002" },
+    {
+      id: ANNA,
+      email: "anna@example.com",
+      passwordHash: "hash",
+      name: "Anna",
+      surname: "Alpine",
+      type: "HIKER",
+      phoneNumber: "+39000001",
+    },
+    {
+      id: BRUNO,
+      email: "bruno@example.com",
+      passwordHash: "hash",
+      name: "Bruno",
+      surname: "Neri",
+      type: "HIKER",
+      phoneNumber: "+39000002",
+    },
   ]);
   await addHike(10, ANNA);
   await addHike(11, ANNA);
@@ -135,7 +154,10 @@ describe("MH-202 the end of a hike cancels its overdue alerts", () => {
       await client.execute("DROP TRIGGER fail_cancel");
     }
 
-    const [hike] = await db.select().from(hikesTable).where(eq(hikesTable.id, 10));
+    const [hike] = await db
+      .select()
+      .from(hikesTable)
+      .where(eq(hikesTable.id, 10));
     expect(hike.completedAt).toBeNull();
     expect(await statuses(10)).toEqual(PENDING);
   });

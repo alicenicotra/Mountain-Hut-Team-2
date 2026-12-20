@@ -1,3 +1,6 @@
+import { appendToGroup } from "#src/shared/collections";
+import { AppError } from "#src/shared/errors";
+import { nonCanceledReservation } from "../booking/repositories/booking-repository.ts";
 import {
   and,
   asc,
@@ -5,7 +8,6 @@ import {
   gte,
   inArray,
   lte,
-  ne,
   sql,
   type InferSelectModel,
 } from "drizzle-orm";
@@ -38,15 +40,7 @@ interface SlotTable {
   booked: number;
 }
 
-export class SlotError extends Error {
-  readonly statusCode: 400 | 404 | 409;
-
-  constructor(statusCode: 400 | 404 | 409, message: string) {
-    super(message);
-    this.name = "SlotError";
-    this.statusCode = statusCode;
-  }
-}
+export class SlotError extends AppError<400 | 404 | 409> {}
 
 function toSlotResponse(
   slot: typeof timeSlotTable.$inferSelect,
@@ -86,12 +80,10 @@ async function loadSlotTables(slotIds: number[]) {
   ]);
 
   for (const { slotId, ...table } of rows) {
-    const tables = bySlot.get(slotId) ?? [];
-    tables.push({
+    appendToGroup(bySlot, slotId, {
       ...table,
       booked: bookedByTable.get(`${slotId}:${table.id}`) ?? 0,
     });
-    bySlot.set(slotId, tables);
   }
 
   return bySlot;
@@ -111,7 +103,7 @@ async function loadSlotBookedSeats(slotIds: number[]) {
     .where(
       and(
         inArray(reservationsTable.slotId, slotIds),
-        ne(reservationsTable.status, "CANCELED"),
+        nonCanceledReservation(),
       ),
     )
     .groupBy(reservationsTable.slotId, reservationsTable.tableId);

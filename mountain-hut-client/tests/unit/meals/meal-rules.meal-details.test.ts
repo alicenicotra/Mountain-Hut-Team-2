@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  addDays,
   conflictingAllergens,
   dayChipLabel,
   groupByCourse,
@@ -9,6 +8,7 @@ import {
   menuSuits,
   sortBySuitability,
 } from "../../../src/meals/utils/meal-rules.ts";
+import { shiftDate } from "../../../src/shared/utils/date.ts";
 import type { Course, MealDish } from "../../../src/meals/types/meal.ts";
 
 const dish = (id: number, name: string, course: Course): MealDish => ({
@@ -44,8 +44,8 @@ describe("MH-134 meal rules", () => {
   });
 
   it("counts days across month and year ends", () => {
-    expect(addDays("2026-11-30", 1)).toBe("2026-12-01");
-    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(shiftDate("2026-11-30", 1)).toBe("2026-12-01");
+    expect(shiftDate("2026-12-31", 1)).toBe("2027-01-01");
     expect(nextDays("2026-11-29", 3)).toEqual(["2026-11-29", "2026-11-30", "2026-12-01"]);
   });
 

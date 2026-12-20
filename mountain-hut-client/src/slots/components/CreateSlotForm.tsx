@@ -8,6 +8,7 @@ import Step from "../../shared/components/Step.tsx";
 import Icon from "../../shared/components/Icon.tsx";
 import { primaryButton } from "../../shared/styles.ts";
 import type { Table, TimeSlot } from "../types/slot.ts";
+import Notice from "../../shared/components/Notice.tsx";
 
 interface CreateSlotFormProps {
   date: string;
@@ -241,10 +242,9 @@ export default function CreateSlotForm({ date, tables, menus = [], menusError = 
 
       <Step number={3} title="Menus">
         {menusError ? (
-          <p role="alert" className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            <Icon name="warning" className="w-5 h-5" />
+          <Notice tone="warning" role="alert">
             Could not load menus: {menusError}. You can still create the slot without menus.
-          </p>
+          </Notice>
         ) : menus.length === 0 ? (
           <p className="flex items-center gap-2 text-sm text-stone-500">
             <Icon name="info" className="w-5 h-5" />
@@ -308,28 +308,24 @@ export default function CreateSlotForm({ date, tables, menus = [], menusError = 
       </div>
 
       {isPast && (
-        <p className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          <Icon name="warning" className="w-5 h-5" />
+        <Notice tone="warning">
           This day is in the past
-        </p>
+        </Notice>
       )}
       {!isPast && selectedTableIds.length === 0 && (from || to) && (
-        <p className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          <Icon name="warning" className="w-5 h-5" />
+        <Notice tone="warning">
           0 seats: nobody can book this slot
-        </p>
+        </Notice>
       )}
       {error && (
-        <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          <Icon name="warning" className="w-5 h-5" />
+        <Notice>
           <p>{error}</p>
-        </div>
+        </Notice>
       )}
       {success && (
-        <p className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 animate-pop-in">
-          <Icon name="check" className="w-5 h-5" />
+        <Notice tone="success" className="animate-pop-in">
           {success}
-        </p>
+        </Notice>
       )}
     </form>
   );

@@ -7,7 +7,6 @@ import {
   it,
   vi,
 } from "vitest";
-import type { Client } from "@libsql/client";
 import argon2 from "argon2";
 import { asc } from "drizzle-orm";
 import {
@@ -18,8 +17,10 @@ import {
   tableAvailabilityTable,
   allergensTable,
   reservationAllergensTable,
-} from "../../../src/db/schema.ts";
+} from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
+import { romeDate } from "../helpers/date.ts";
+import { getMockedDatabase } from "../helpers/db.ts";
 
 /**
  * Real HTTP integration tests for MH-18.
@@ -28,40 +29,16 @@ import { resetTestDatabase } from "../../test-database.ts";
  * A dedicated temporary SQLite database is created for this test file;
  * local.db, the seed database, and development reservations remain untouched.
  */
-vi.mock("../../../src/db/database.ts", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return {
-    db,
-    __integrationTestClient: client,
-    __integrationTestCleanup: cleanup,
-  };
+vi.mock("#src/db/database", async () => {
+  const { createMockDatabaseModule } = await import("../helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
 // Imports are intentionally AFTER vi.mock: buildApp -> routes -> booking service
 // must all use the same temporary SQLite database connection.
-const { db: testDb } = await import("../../../src/db/database.ts");
-const { __integrationTestClient: client, __integrationTestCleanup: cleanup } =
-  (await import("../../../src/db/database.ts")) as unknown as {
-    __integrationTestClient: Client;
-    __integrationTestCleanup: () => void;
-  };
-const { buildApp } = await import("../../../src/server.ts");
+const { db: testDb, client, cleanup } = await getMockedDatabase();
+const { buildApp } = await import("#src/server");
 const app = buildApp({ logger: false });
-
-/** Use dates relative to today so that tests don't expire over time. */
-function romeDate(daysFromToday: number): string {
-  const reference = new Date(Date.now() + daysFromToday * 24 * 60 * 60 * 1000);
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Rome",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(reference);
-  const value = (type: string) =>
-    parts.find((part) => part.type === type)!.value;
-  return `${value("year")}-${value("month")}-${value("day")}`;
-}
 
 let passwordHash = "";
 const TEST_PASSWORD = "test-password-for-booking";
@@ -408,8 +385,7 @@ describe("POST /api/v1/bookings — MH-18 integration", () => {
   });
 
   it("500: returns internal server error on unexpected database failure", async () => {
-    const bookingModule =
-      await import("../../../src/booking/services/booking.ts");
+    const bookingModule = await import("#src/booking/services/booking");
     const spy = vi
       .spyOn(bookingModule, "createBooking")
       .mockRejectedValueOnce(new Error("Database disconnected"));
@@ -423,8 +399,8 @@ describe("POST /api/v1/bookings — MH-18 integration", () => {
 
   it("sends a confirmation email to the hiker when a booking is placed", async () => {
     const confirmationModule =
-      await import("../../../src/booking/services/booking-notification.ts");
-    const sendSpy = vi.spyOn(confirmationModule, "sendBookingConfirmation");
+      await import("#src/booking/services/booking-notification");
+    const sendSpy = vi.spyOn(confirmationModule, "sendBookingNotification");
 
     const response = await postBooking({ slotId: 1, partySize: 2 });
     expect(response.statusCode).toBe(201);
@@ -436,6 +412,7 @@ describe("POST /api/v1/bookings — MH-18 integration", () => {
         partySize: 2,
         reference: expect.stringMatching(/^MH-/),
       }),
+      "confirmation",
     );
 
     sendSpy.mockRestore();
@@ -823,8 +800,7 @@ describe("POST /api/v1/staff/bookings — MH-07 existing hiker", () => {
   });
 
   it("201: staff can book within two hours of the slot start, while an hiker cannot", async () => {
-    const { hutSlotStartMs } =
-      await import("../../../src/booking/rules/booking-rules.ts");
+    const { hutSlotStartMs } = await import("#src/booking/rules/booking-rules");
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(hutSlotStartMs(futureDate, "11:00")));
     try {
@@ -843,8 +819,7 @@ describe("POST /api/v1/staff/bookings — MH-07 existing hiker", () => {
   });
 
   it("201: staff can book immediately before the slot starts", async () => {
-    const { hutSlotStartMs } =
-      await import("../../../src/booking/rules/booking-rules.ts");
+    const { hutSlotStartMs } = await import("#src/booking/rules/booking-rules");
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(hutSlotStartMs(futureDate, "12:00") - 1));
     try {
@@ -861,8 +836,7 @@ describe("POST /api/v1/staff/bookings — MH-07 existing hiker", () => {
   });
 
   it("409: staff cannot book after the slot starts but before its end", async () => {
-    const { hutSlotStartMs } =
-      await import("../../../src/booking/rules/booking-rules.ts");
+    const { hutSlotStartMs } = await import("#src/booking/rules/booking-rules");
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(hutSlotStartMs(futureDate, "12:30")));
     try {
@@ -882,8 +856,7 @@ describe("POST /api/v1/staff/bookings — MH-07 existing hiker", () => {
   });
 
   it("409: staff cannot book at the exact start of the slot", async () => {
-    const { hutSlotStartMs } =
-      await import("../../../src/booking/rules/booking-rules.ts");
+    const { hutSlotStartMs } = await import("#src/booking/rules/booking-rules");
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(hutSlotStartMs(futureDate, "12:00")));
     try {
@@ -928,8 +901,7 @@ describe("POST /api/v1/staff/bookings — MH-07 existing hiker", () => {
   });
 
   it("500: does not expose unexpected server errors", async () => {
-    const bookingModule =
-      await import("../../../src/booking/services/booking.ts");
+    const bookingModule = await import("#src/booking/services/booking");
     const spy = vi
       .spyOn(bookingModule, "createBooking")
       .mockRejectedValueOnce(new Error("DB unavailable"));
@@ -1108,8 +1080,7 @@ describe("MH-78: allergens integration (MH-05)", () => {
     });
 
     it("returns a logged internal error when listing bookings fails", async () => {
-      const bookingModule =
-        await import("../../../src/booking/services/list-bookings.ts");
+      const bookingModule = await import("#src/booking/services/list-bookings");
       const spy = vi
         .spyOn(bookingModule, "listBookingsForUser")
         .mockRejectedValueOnce(new Error("Database disconnected"));
@@ -1128,7 +1099,7 @@ describe("MH-78: allergens integration (MH-05)", () => {
     });
 
     it("keeps a successful booking when preparing its confirmation email fails", async () => {
-      const rules = await import("../../../src/booking/rules/booking-rules.ts");
+      const rules = await import("#src/booking/rules/booking-rules");
       const spy = vi
         .spyOn(rules, "hutSlotStartMs")
         .mockImplementationOnce(() => {
@@ -1145,9 +1116,9 @@ describe("MH-78: allergens integration (MH-05)", () => {
 
     it("keeps a successful booking when sending its confirmation email rejects", async () => {
       const confirmation =
-        await import("../../../src/booking/services/booking-notification.ts");
+        await import("#src/booking/services/booking-notification");
       const spy = vi
-        .spyOn(confirmation, "sendBookingConfirmation")
+        .spyOn(confirmation, "sendBookingNotification")
         .mockRejectedValueOnce(new Error("SMTP unavailable"));
       try {
         const response = await postBooking({ slotId: 1, partySize: 2 });
@@ -1162,8 +1133,7 @@ describe("MH-78: allergens integration (MH-05)", () => {
       await client.execute(
         "UPDATE users SET name = '', surname = '' WHERE id = 1",
       );
-      const bookingModule =
-        await import("../../../src/booking/services/booking.ts");
+      const bookingModule = await import("#src/booking/services/booking");
       const createSpy = vi
         .spyOn(bookingModule, "createBooking")
         .mockResolvedValueOnce({
@@ -1180,9 +1150,9 @@ describe("MH-78: allergens integration (MH-05)", () => {
           reservations: [],
         });
       const confirmation =
-        await import("../../../src/booking/services/booking-notification.ts");
+        await import("#src/booking/services/booking-notification");
       const emailSpy = vi
-        .spyOn(confirmation, "sendBookingConfirmation")
+        .spyOn(confirmation, "sendBookingNotification")
         .mockResolvedValueOnce(true);
 
       try {
@@ -1195,6 +1165,7 @@ describe("MH-78: allergens integration (MH-05)", () => {
             reference: "MH-1",
             hikerName: "",
           }),
+          "confirmation",
         );
       } finally {
         createSpy.mockRestore();
@@ -1352,8 +1323,8 @@ describe("MH-78: allergens integration (MH-05)", () => {
       "passes the right requirements text for %s",
       async (_name, extra, expected) => {
         const confirmationModule =
-          await import("../../../src/booking/services/booking-notification.ts");
-        const sendSpy = vi.spyOn(confirmationModule, "sendBookingConfirmation");
+          await import("#src/booking/services/booking-notification");
+        const sendSpy = vi.spyOn(confirmationModule, "sendBookingNotification");
         try {
           const response = await postBooking({
             slotId: 1,
@@ -1366,11 +1337,123 @@ describe("MH-78: allergens integration (MH-05)", () => {
             expect.anything(),
             emails[1],
             expect.objectContaining({ requirements: expected }),
+            "confirmation",
           );
         } finally {
           sendSpy.mockRestore();
         }
       },
     );
+  });
+});
+
+
+describe("MH-16 waiting list integration", () => {
+  const url = "/api/v1/waiting-list";
+
+  it("joins, lists and withdraws a request using real authenticated sessions", async () => {
+    const cookie = await cookieFor(2);
+    const otherCookie = await cookieFor(4);
+
+    await testDb.insert(reservationsTable).values({
+      userId: 1,
+      slotId: 3,
+      tableId: 1,
+      partySize: 1,
+      status: "PLACED",
+    });
+
+    const joined = await app.inject({
+      method: "POST",
+      url,
+      headers: { cookie },
+      payload: {
+        slotId: 3,
+        partySize: 2,
+        description: "No milk",
+        allergenIds: [1],
+      },
+    });
+
+    expect(joined.statusCode).toBe(201);
+    const entry = joined.json();
+
+    expect(entry).toMatchObject({
+      slotId: 3,
+      date: futureDate,
+      from: "19:00",
+      to: "21:00",
+      partySize: 2,
+      description: "No milk",
+      allergens: [{ id: 1, name: "Milk" }],
+      status: "WAITING",
+      offerExpiresAt: null,
+    });
+
+    expect(entry).not.toHaveProperty("userId");
+    expect(entry).not.toHaveProperty("allocation");
+
+    const mine = await app.inject({
+      method: "GET",
+      url: `${url}/mine`,
+      headers: { cookie },
+    });
+
+    expect(mine.statusCode).toBe(200);
+    expect(mine.json()).toEqual([entry]);
+
+    const other = await app.inject({
+      method: "GET",
+      url: `${url}/mine`,
+      headers: { cookie: otherCookie },
+    });
+
+    expect(other.statusCode).toBe(200);
+    expect(other.json()).toEqual([]);
+
+    const unauthorizedWithdrawal = await app.inject({
+      method: "DELETE",
+      url: `${url}/${entry.id}`,
+      headers: { cookie: otherCookie },
+    });
+    expect(unauthorizedWithdrawal.statusCode).toBe(404);
+
+    const withdrawn = await app.inject({
+      method: "DELETE",
+      url: `${url}/${entry.id}`,
+      headers: { cookie },
+    });
+
+    expect(withdrawn.statusCode).toBe(200);
+    expect(withdrawn.json()).toEqual({
+      id: entry.id,
+      status: "WITHDRAWN",
+    });
+
+    const empty = await app.inject({
+      method: "GET",
+      url: `${url}/mine`,
+      headers: { cookie },
+    });
+
+    expect(empty.statusCode).toBe(200);
+    expect(empty.json()).toEqual([]);
+  });
+
+  it("protects the waiting list with authentication and roles", async () => {
+    const guest = await app.inject({
+      method: "GET",
+      url: `${url}/mine`,
+    });
+
+    expect(guest.statusCode).toBe(401);
+
+    const staff = await app.inject({
+      method: "GET",
+      url: `${url}/mine`,
+      headers: { cookie: await cookieFor(3) },
+    });
+
+    expect(staff.statusCode).toBe(403);
   });
 });

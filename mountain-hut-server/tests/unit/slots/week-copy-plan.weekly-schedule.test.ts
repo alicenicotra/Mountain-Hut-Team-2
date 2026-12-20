@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addUtcDays, isMonday, planWeekCopy } from "../../../src/slots/week-copy-plan.ts";
+import { addUtcDays, isMonday, planWeekCopy } from "#src/slots/week-copy-plan";
 
 const sourceSlots = [
   { id: 10, date: "2027-03-22", from: "12:00", to: "14:00" },
@@ -26,7 +26,10 @@ describe("MH-144 weekly schedule date mapping", () => {
   it("repeats the weekly template multiple times across daylight saving", () => {
     const planned = planWeekCopy("2027-03-22", "2027-03-29", 2, sourceSlots);
     expect(planned.map((s) => s.date)).toEqual([
-      "2027-03-29", "2027-04-04", "2027-04-05", "2027-04-11",
+      "2027-03-29",
+      "2027-04-04",
+      "2027-04-05",
+      "2027-04-11",
     ]);
     expect(planned).toHaveLength(4);
   });
@@ -36,8 +39,10 @@ describe("MH-144 weekly schedule date mapping", () => {
   });
 
   it("rejects slots outside the selected source week", () => {
-    expect(() => planWeekCopy("2027-03-22", "2027-03-29", 1, [
-      { id: 1, date: "2027-03-29", from: "10:00", to: "11:00" },
-    ])).toThrow("source week");
+    expect(() =>
+      planWeekCopy("2027-03-22", "2027-03-29", 1, [
+        { id: 1, date: "2027-03-29", from: "10:00", to: "11:00" },
+      ]),
+    ).toThrow("source week");
   });
 });

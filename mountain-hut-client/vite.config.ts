@@ -5,9 +5,10 @@ import { configDefaults } from 'vitest/config'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  cacheDir: process.env.E2E_VITE_CACHE_DIR ?? "node_modules/.vite",
   server: {
     proxy: {
-      "/api": "http://localhost:3000",
+      "/api": process.env.E2E_BACKEND_URL ?? "http://localhost:3000",
     },
   },
   test: {
@@ -18,6 +19,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],
+      // Also count the files that no test loads, otherwise they are missing from the report
+      include: ['src/**/*.{ts,tsx}'],
     },
     exclude: [...configDefaults.exclude, 'tests/e2e/**'],
   },

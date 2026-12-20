@@ -2,10 +2,13 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import Icon, { type IconName } from "../../shared/components/Icon.tsx";
 import OccupancyBar from "../../shared/components/OccupancyBar.tsx";
+import Notice from "../../shared/components/Notice.tsx";
 import PageHeader from "../../shared/components/PageHeader.tsx";
 import SectionTitle from "../../shared/components/SectionTitle.tsx";
 import { sectionCard as card } from "../../shared/styles.ts";
 import { shiftDate, todayString } from "../../shared/utils/date.ts";
+import { useCalendarShortcuts } from "../../shared/hooks/useCalendarShortcuts.ts";
+import ShortcutsHint from "../../shared/components/ShortcutsHint.tsx";
 import { getOccupancy } from "../api/occupancy-api.ts";
 import DayDetails from "../components/DayDetails.tsx";
 import MonthCalendar from "../components/MonthCalendar.tsx";
@@ -14,10 +17,17 @@ import type { CalendarView, DataState, OccupancySlot, OccupancyStatus } from "..
 import { formatMonth, formatWeek, isSameMonth, shiftMonth, visibleRange } from "../utils/calendar.ts";
 import { STATUS_STYLE, occupancyOf, slotsByDate } from "../utils/occupancy.ts";
 
-const SHORTCUTS: { to: string; label: string; hint: string; icon: IconName }[] = [
+// withDay: the link opens the page on the day picked in the calendar (?date=YYYY-MM-DD)
+const SHORTCUTS: { to: string; label: string; hint: string; icon: IconName; withDay?: boolean }[] = [
   { to: "/employee/slots", label: "Manage slots", hint: "Opening times and tables", icon: "calendar" },
   { to: "/employee/menus", label: "Manage menus", hint: "Dishes and allergens", icon: "book" },
-  { to: "/employee/reservations", label: "New reservation", hint: "Book a table for a hiker", icon: "plus" },
+  {
+    to: "/employee/reservations",
+    label: "Manage reservations",
+    hint: "See, search and create reservations",
+    icon: "tables",
+    withDay: true,
+  },
 ];
 
 const LEGEND: OccupancyStatus[] = ["no-slots", "no-bookings", "partly-booked", "full"];
@@ -98,6 +108,8 @@ export default function EmployeeDashboardPage() {
 
   const unit = view === "month" ? "month" : "week";
 
+  useCalendarShortcuts({ onPrevious: () => move(-1), onNext: () => move(1), onToday: () => setSelected(today) });
+
   return (
     // Wider than the default layout column, like Manage slots: the calendar needs room
     <div className="relative left-1/2 -translate-x-1/2 w-[min(80rem,calc(100vw-2rem))] space-y-6">
@@ -112,7 +124,7 @@ export default function EmployeeDashboardPage() {
         {SHORTCUTS.map((shortcut, i) => (
           <Link
             key={shortcut.to}
-            to={shortcut.to}
+            to={shortcut.withDay ? `${shortcut.to}?date=${selected}` : shortcut.to}
             style={{ animationDelay: `${i * 60}ms` }}
             className="group flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-4 shadow-sm transition-all hover:border-green-600 hover:shadow-md animate-fade-up"
           >
@@ -198,8 +210,7 @@ export default function EmployeeDashboardPage() {
           </div>
 
           {error && (
-            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">
-              <Icon name="warning" className="w-6 h-6" />
+            <Notice size="lg" className="flex-wrap">
               <span>Could not load the slots: {error}</span>
               <button
                 type="button"
@@ -211,7 +222,7 @@ export default function EmployeeDashboardPage() {
               >
                 Try again
               </button>
-            </div>
+            </Notice>
           )}
 
           {view === "month" ? (
@@ -219,6 +230,7 @@ export default function EmployeeDashboardPage() {
           ) : (
             <WeekCalendar selected={selected} today={today} byDate={byDate} state={dataState} onSelect={setSelected} />
           )}
+          <ShortcutsHint unit={unit} />
         </section>
 
         <section className={`${card} space-y-4 lg:sticky lg:top-20`} style={{ animationDelay: "80ms" }} aria-label="Selected day">

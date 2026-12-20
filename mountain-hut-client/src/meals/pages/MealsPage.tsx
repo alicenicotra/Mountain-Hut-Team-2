@@ -1,7 +1,11 @@
 import { useEffect, useState, type CSSProperties } from "react";
+import { Link } from "react-router";
+import { useAuth } from "../../auth/hooks/useAuth.ts";
+import { isBookingClosed } from "../../booking/rules/booking-rules.ts";
+import { primaryButton } from "../../shared/styles.ts";
 import AuthShell from "../../shared/components/AuthShell.tsx";
 import Icon from "../../shared/components/Icon.tsx";
-import { todayString } from "../../shared/utils/date.ts";
+import { todayString, isEvening } from "../../shared/utils/date.ts";
 import { getAllergens } from "../../booking/api/allergens-api.ts";
 import type { Allergen } from "../../booking/types/booking.ts";
 import { getMeals } from "../api/meals-api.ts";
@@ -18,6 +22,7 @@ import {
   sortBySuitability,
   weekdayShort,
 } from "../utils/meal-rules.ts";
+import Notice from "../../shared/components/Notice.tsx";
 
 const DAYS_SHOWN = 7;
 const STAGGER_MS = 80;
@@ -29,9 +34,6 @@ interface LoadedMeals {
   meals: MealTime[];
   error: string | null;
 }
-
-// Decorative only: afternoon meals and later get a moon, earlier ones a sun
-const isEvening = (from: string) => Number(from.slice(0, 2)) >= 16;
 
 function EmptyPlate() {
   return (
@@ -65,7 +67,27 @@ function SuitSummary({ suiting, total }: { suiting: number; total: number }) {
 
 const delay = (i: number): CSSProperties => ({ animationDelay: `${i * STAGGER_MS}ms` });
 
+// MH-274: from a meal time straight to Book a table, on that day and slot
+function BookMealLink({ meal }: { meal: MealTime }) {
+  if (isBookingClosed(meal.date, meal.from)) {
+    return <p className="text-sm text-stone-500">Online booking closed</p>;
+  }
+  return (
+    <Link
+      to={`/booking?${new URLSearchParams({ date: meal.date, slot: String(meal.slotId) })}`}
+      aria-label={`Book a table for ${meal.from}–${meal.to}`}
+      className={`${primaryButton} px-4 py-2 text-sm`}
+    >
+      <Icon name="calendar" className="w-4 h-4" />
+      Book this meal
+    </Link>
+  );
+}
+
 export default function MealsPage() {
+  const { user } = useAuth();
+  // Staff can open this page but can not book
+  const canBook = user === null || user.type === "HIKER";
   const [date, setDate] = useState(todayString);
   const [dateError, setDateError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<LoadedMeals | null>(null);
@@ -212,13 +234,9 @@ export default function MealsPage() {
         )}
 
         {current?.error && (
-          <div
-            role="alert"
-            className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
-          >
-            <Icon name="warning" className="w-5 h-5" />
+          <Notice>
             Could not load the meals: {current.error}
-          </div>
+          </Notice>
         )}
 
         {current && !current.error && current.meals.length === 0 && (
@@ -258,6 +276,11 @@ export default function MealsPage() {
                         ` · ${meal.menus.length} ${meal.menus.length === 1 ? "menu" : "menus"}`}
                     </p>
                   </div>
+                  {canBook && (
+                    <div className="ml-auto">
+                      <BookMealLink meal={meal} />
+                    </div>
+                  )}
                 </div>
 
                 {meal.menus.length > 0 && avoid.length > 0 && (

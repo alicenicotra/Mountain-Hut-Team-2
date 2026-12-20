@@ -7,36 +7,25 @@ import {
   it,
   vi,
 } from "vitest";
-import type { Client } from "@libsql/client";
 import { StatusCodes } from "http-status-codes";
 import argon2 from "argon2";
 import { eq } from "drizzle-orm";
-import {
-  usersTable,
-  passwordResetTokensTable,
-} from "../../../src/db/schema.ts";
+import { usersTable, passwordResetTokensTable } from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
-import { emailSender } from "../../../src/notifications/sender.ts";
+import { loginAndGetCookie } from "../helpers/auth.ts";
+import { emailSender } from "#src/notifications/sender";
+import { getMockedDatabase } from "../helpers/db.ts";
 
-vi.mock("../../../src/db/database.ts", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return { db, __userTestClient: client, __userTestCleanup: cleanup };
+vi.mock("#src/db/database", async () => {
+  const { createMockDatabaseModule } = await import("../helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
 vi.spyOn(emailSender, "send").mockResolvedValue(undefined);
 
-const {
-  db: testDb,
-  __userTestClient: client,
-  __userTestCleanup: cleanup,
-} = (await import("../../../src/db/database.ts")) as unknown as {
-  db: (typeof import("../../../src/db/database.ts"))["db"];
-  __userTestClient: Client;
-  __userTestCleanup: () => void;
-};
+const { db: testDb, client, cleanup } = await getMockedDatabase();
 
-const { buildApp } = await import("../../../src/server.ts");
+const { buildApp } = await import("#src/server");
 const app = buildApp({ logger: false });
 
 const TEST_PASSWORD = "Password123!";
@@ -68,19 +57,7 @@ async function seedUsers() {
 }
 
 async function login(email: string): Promise<string> {
-  const res = await app.inject({
-    method: "POST",
-    url: "/api/v1/auth/login",
-    payload: { email, password: TEST_PASSWORD },
-  });
-  expect(res.statusCode).toBe(200);
-  const header = res.headers["set-cookie"];
-  const cookie = (Array.isArray(header) ? header : [header])
-    .filter((v): v is string => typeof v === "string")
-    .map((v) => v.split(";")[0])
-    .join("; ");
-  expect(cookie).not.toBe("");
-  return cookie;
+  return loginAndGetCookie(app, email, TEST_PASSWORD);
 }
 
 beforeAll(async () => {

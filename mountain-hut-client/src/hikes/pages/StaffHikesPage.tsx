@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router";
 import { getRegisteredHikes } from "../api/hikes-api.ts";
 import { useHikeParties, type MembersByHike } from "../hooks/useHikeParties.ts";
 import type { PartyMember, StaffHike } from "../types/hike.ts";
@@ -7,7 +8,8 @@ import { namedCompanionsLabel, partySizeLabel } from "../utils/hike-party.ts";
 import PageHeader from "../../shared/components/PageHeader.tsx";
 import SectionTitle from "../../shared/components/SectionTitle.tsx";
 import Icon from "../../shared/components/Icon.tsx";
-import { primaryButton, sectionCard as card } from "../../shared/styles.ts";
+import { primaryButton, sectionCard as card, emptyNote } from "../../shared/styles.ts";
+import Spinner from "../../shared/components/Spinner.tsx";
 
 // MH-21 is about who is on the mountain now; upcoming and past hikes are extra context
 type Group = "active" | "upcoming" | "past";
@@ -152,7 +154,7 @@ function StaffHikeCard({
         </ul>
       )}
 
-      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-stone-200 pt-2 text-sm">
+      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-stone-200 pt-2 text-sm">
         {hike.hiker.phoneNumber ? (
           <a
             href={telHref(hike.hiker.phoneNumber)}
@@ -171,6 +173,15 @@ function StaffHikeCard({
             Emergency contact: {hike.emergencyContactPhone}
           </a>
         )}
+        {/* MH-260: the full details to pass to rescue services */}
+        <Link
+          to={`/employee/hikes/${hike.id}/emergency`}
+          aria-label={`Emergency details for ${hike.hiker.name} ${hike.hiker.surname}`}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1.5 font-semibold text-red-700 shadow-xs transition-colors hover:border-red-400 hover:bg-red-50 sm:ml-auto"
+        >
+          <Icon name="shield" className="w-4 h-4" />
+          Emergency details
+        </Link>
       </div>
     </li>
   );
@@ -196,7 +207,7 @@ function HikeList({
 }) {
   if (hikes.length === 0) {
     return (
-      <p className="rounded-xl border-2 border-dashed border-stone-300 px-4 py-4 text-center text-sm text-stone-500">
+      <p className={emptyNote}>
         {empty}
       </p>
     );
@@ -276,10 +287,7 @@ export default function StaffHikesPage() {
 
       {loading && !groups ? (
         <p role="status" className={`${card} flex items-center gap-3 text-stone-500`}>
-          <span
-            className="w-5 h-5 rounded-full border-2 border-green-600 border-t-transparent animate-spin"
-            aria-hidden="true"
-          />
+          <Spinner />
           Loading hikes…
         </p>
       ) : loadError ? (

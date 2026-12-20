@@ -9,6 +9,7 @@ import foto3 from "../assets/Foto3MountainHut.jpeg";
 import videoHut from "../assets/VideoMountainHut.mp4";
 import Icon, { type IconName } from "../components/Icon.tsx";
 import LogoutConfirmDialog from "../components/LogoutConfirmDialog.tsx";
+import { primaryButton } from "../styles.ts";
 
 type CarouselSlide = {
   type: "image" | "video";
@@ -314,7 +315,7 @@ export default function HomePage() {
                 <Icon name="chevronRight" className="w-5 h-5 transition-transform group-hover:translate-x-1" />
               </Link>
               <span className="inline-flex items-center justify-center gap-1.5 px-6 py-3.5 text-base font-semibold italic text-white">
-                Easier than that it&apos;s impossible{' '}
+                It couldn&apos;t be easier{' '}
                 <span className="not-italic">😉</span>
               </span>
             </div>
@@ -503,6 +504,15 @@ export default function HomePage() {
                 </li>
               ))}
             </ol>
+            {/* MH-274: start right after reading how it works. Staff can not book */}
+            {!isStaff && (
+              <div className="mt-10 flex justify-center">
+                <Link to="/booking" className={`${primaryButton} px-7 py-3 font-semibold rounded-xl`}>
+                  <Icon name="calendar" className="w-5 h-5" />
+                  Book now
+                </Link>
+              </div>
+            )}
           </section>
         </div>
       </div>

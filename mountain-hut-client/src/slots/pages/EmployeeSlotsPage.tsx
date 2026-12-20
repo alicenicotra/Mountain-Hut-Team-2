@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { getSlots, getTables } from "../api/slots-api.ts";
 import { getSlotMenus, type SlotMenu } from "../api/slot-menus-api.ts";
 import AddTableForm from "../components/AddTableForm.tsx";
@@ -8,10 +9,13 @@ import CopyWeekForm from "../components/CopyWeekForm.tsx";
 import DayBar from "../../shared/components/DayBar.tsx";
 import PageHeader from "../../shared/components/PageHeader.tsx";
 import SectionTitle from "../../shared/components/SectionTitle.tsx";
-import Icon from "../../shared/components/Icon.tsx";
 import { sectionCard as card } from "../../shared/styles.ts";
-import { todayString } from "../../shared/utils/date.ts";
+import { isDateString, shiftDate, todayString } from "../../shared/utils/date.ts";
+import { useCalendarShortcuts } from "../../shared/hooks/useCalendarShortcuts.ts";
+import ShortcutsHint from "../../shared/components/ShortcutsHint.tsx";
 import type { Table, TimeSlot } from "../types/slot.ts";
+import Notice from "../../shared/components/Notice.tsx";
+import Spinner from "../../shared/components/Spinner.tsx";
 
 interface SlotsResult {
   date: string;
@@ -22,7 +26,12 @@ interface SlotsResult {
 const byStartTime = (a: TimeSlot, b: TimeSlot) => a.from.localeCompare(b.from);
 
 export default function EmployeeSlotsPage() {
-  const [date, setDate] = useState(todayString());
+  // The dashboard opens this page on the day it shows (?date=YYYY-MM-DD), MH-274
+  const [searchParams] = useSearchParams();
+  const [date, setDate] = useState(() => {
+    const requested = searchParams.get("date");
+    return isDateString(requested) ? requested : todayString();
+  });
   const [tables, setTables] = useState<Table[]>([]);
   const [tablesError, setTablesError] = useState<string | null>(null);
   const [menus, setMenus] = useState<SlotMenu[]>([]);
@@ -82,6 +91,12 @@ export default function EmployeeSlotsPage() {
 
   const loadingSlots = slotsResult?.date !== date;
 
+  useCalendarShortcuts({
+    onPrevious: () => setDate((current) => shiftDate(current, -1)),
+    onNext: () => setDate((current) => shiftDate(current, 1)),
+    onToday: () => setDate(todayString()),
+  });
+
   function handleSlotCreated(slot: TimeSlot) {
     setSlotsResult((current) =>
       current && current.date === slot.date
@@ -107,8 +122,9 @@ export default function EmployeeSlotsPage() {
         subtitle="Hikers can only book the slots defined here."
       />
 
-      <div className={card}>
+      <div className={`${card} space-y-3`}>
         <DayBar date={date} onChange={setDate} />
+        <ShortcutsHint unit="day" />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[2fr_3fr] items-start">
@@ -116,14 +132,13 @@ export default function EmployeeSlotsPage() {
           <SectionTitle icon="clock" title="Slots of the day" hint="Opening times hikers can choose from" />
           {loadingSlots ? (
             <div className="flex items-center gap-3 py-6 text-stone-500">
-              <span className="w-5 h-5 rounded-full border-2 border-green-600 border-t-transparent animate-spin" aria-hidden="true" />
+              <Spinner />
               <p>Loading…</p>
             </div>
           ) : slotsResult.error ? (
-            <p className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">
-              <Icon name="warning" className="w-6 h-6" />
+            <Notice size="lg">
               <span>Error: {slotsResult.error}</span>
-            </p>
+            </Notice>
           ) : (
             <SlotList slots={slotsResult.slots} />
           )}
@@ -133,10 +148,9 @@ export default function EmployeeSlotsPage() {
           <section className={`${card} space-y-5`} style={{ animationDelay: "80ms" }}>
             <SectionTitle icon="plus" title="New slot" hint="Pick a time, the tables and the menus" />
             {tablesError ? (
-              <p className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">
-                <Icon name="warning" className="w-6 h-6" />
+              <Notice size="lg">
                 <span>Error: {tablesError}</span>
-              </p>
+              </Notice>
             ) : (
               <CreateSlotForm
                 // A new day starts with an empty form
@@ -154,10 +168,9 @@ export default function EmployeeSlotsPage() {
             <SectionTitle icon="repeat" title="Copy weekly schedule" />
             <CopyWeekForm key={date} selectedDate={date} onCopied={handleWeekCopied} />
             {copyNotice && (
-              <p role="status" className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 p-4 text-green-800 animate-pop-in">
-                <Icon name="check" className="w-5 h-5" />
+              <Notice tone="success" size="lg" className="animate-pop-in">
                 {copyNotice}
-              </p>
+              </Notice>
             )}
           </section>
 

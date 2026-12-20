@@ -14,6 +14,7 @@ import {
   hikePhase,
   type HikePhase,
 } from "../utils/hike-time.ts";
+import Notice from "../../shared/components/Notice.tsx";
 
 const PHASES: Record<HikePhase, { label: string; className: string; icon: IconName; accent: string }> = {
   upcoming: { label: "Upcoming", className: "bg-green-100 text-green-800", icon: "calendar", accent: "before:bg-green-500" },
@@ -419,13 +420,9 @@ export default function MyHikesPage() {
         )}
 
         {hikes?.error && (
-          <div
-            role="alert"
-            className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
-          >
-            <Icon name="warning" className="w-5 h-5" />
+          <Notice>
             Could not load your hikes: {hikes.error}
-          </div>
+          </Notice>
         )}
 
         {isEmpty && (

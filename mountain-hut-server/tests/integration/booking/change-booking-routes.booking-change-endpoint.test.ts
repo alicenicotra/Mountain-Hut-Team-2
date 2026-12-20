@@ -1,40 +1,42 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Client } from "@libsql/client";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import argon2 from "argon2";
 import { asc, eq } from "drizzle-orm";
 import {
-  allergensTable, reservationAllergensTable, reservationsTable, usersTable,
-  timeSlotTable, tablesTable, tableAvailabilityTable,
-} from "../../../src/db/schema.ts";
+  allergensTable,
+  reservationAllergensTable,
+  reservationsTable,
+  usersTable,
+  timeSlotTable,
+  tablesTable,
+  tableAvailabilityTable,
+} from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
+import { loginAndGetCookie } from "../helpers/auth.ts";
+import { romeDate } from "../helpers/date.ts";
+import { getMockedDatabase } from "../helpers/db.ts";
 
 // Exercise the real PATCH HTTP route and service against an isolated SQLite DB.
 // Never touch local.db or the development seed database.
-vi.mock("../../../src/db/database.ts", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return { db, __integrationTestClient: client, __integrationTestCleanup: cleanup };
+vi.mock("#src/db/database", async () => {
+  const { createMockDatabaseModule } = await import("../helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const { db: testDb } = await import("../../../src/db/database.ts");
-const { __integrationTestClient: client, __integrationTestCleanup: cleanup } =
-  (await import("../../../src/db/database.ts")) as unknown as {
-    __integrationTestClient: Client;
-    __integrationTestCleanup: () => void;
-  };
-const { SmtpEmailSender } = await import("../../../src/notifications/sender.ts");
-const mail = vi.spyOn(SmtpEmailSender.prototype, "send").mockResolvedValue(undefined);
-const { buildApp } = await import("../../../src/server.ts");
+const { db: testDb, client, cleanup } = await getMockedDatabase();
+const { SmtpEmailSender } = await import("#src/notifications/sender");
+const mail = vi
+  .spyOn(SmtpEmailSender.prototype, "send")
+  .mockResolvedValue(undefined);
+const { buildApp } = await import("#src/server");
 const app = buildApp({ logger: false });
-
-function romeDate(daysFromToday: number): string {
-  const date = new Date(Date.now() + daysFromToday * 24 * 60 * 60 * 1000);
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit",
-  }).formatToParts(date);
-  const part = (type: string) => parts.find((item) => item.type === type)!.value;
-  return `${part("year")}-${part("month")}-${part("day")}`;
-}
 
 const TEST_PASSWORD = "mh46-test-password";
 let passwordHash = "";
@@ -45,9 +47,30 @@ const pastDate = romeDate(-5);
 async function resetFixture() {
   await resetTestDatabase(client);
   await testDb.insert(usersTable).values([
-    { id: 1, email: "first@example.test", passwordHash, name: "First", surname: "Hiker", type: "HIKER" },
-    { id: 2, email: "second@example.test", passwordHash, name: "Second", surname: "Hiker", type: "HIKER" },
-    { id: 3, email: "staff@example.test", passwordHash, name: "Staff", surname: "Member", type: "EMPLOYEE" },
+    {
+      id: 1,
+      email: "first@example.test",
+      passwordHash,
+      name: "First",
+      surname: "Hiker",
+      type: "HIKER",
+    },
+    {
+      id: 2,
+      email: "second@example.test",
+      passwordHash,
+      name: "Second",
+      surname: "Hiker",
+      type: "HIKER",
+    },
+    {
+      id: 3,
+      email: "staff@example.test",
+      passwordHash,
+      name: "Staff",
+      surname: "Member",
+      type: "EMPLOYEE",
+    },
   ]);
   await testDb.insert(tablesTable).values([
     { id: 1, code: "T1", seats: 2 },
@@ -62,9 +85,13 @@ async function resetFixture() {
     { id: 4, date: pastDate, from: "12:00", to: "13:00" },
   ]);
   await testDb.insert(tableAvailabilityTable).values([
-    { slotId: 1, tableId: 1 }, { slotId: 1, tableId: 2 }, { slotId: 1, tableId: 3 },
-    { slotId: 2, tableId: 2 }, { slotId: 2, tableId: 3 },
-    { slotId: 3, tableId: 1 }, { slotId: 4, tableId: 1 },
+    { slotId: 1, tableId: 1 },
+    { slotId: 1, tableId: 2 },
+    { slotId: 1, tableId: 3 },
+    { slotId: 2, tableId: 2 },
+    { slotId: 2, tableId: 3 },
+    { slotId: 3, tableId: 1 },
+    { slotId: 4, tableId: 1 },
   ]);
 }
 
@@ -75,18 +102,7 @@ const emails: Record<number, string> = {
 };
 
 async function sessionCookie(userId: number): Promise<string> {
-  const login = await app.inject({
-    method: "POST", url: "/api/v1/auth/login",
-    payload: { email: emails[userId], password: TEST_PASSWORD },
-  });
-  expect(login.statusCode).toBe(200);
-  const header = login.headers["set-cookie"];
-  const cookie = (Array.isArray(header) ? header : [header])
-    .filter((value): value is string => typeof value === "string")
-    .map((value) => value.split(";")[0])
-    .join("; ");
-  expect(cookie).not.toBe("");
-  return cookie;
+  return loginAndGetCookie(app, emails[userId], TEST_PASSWORD);
 }
 
 async function postBooking(
@@ -96,9 +112,13 @@ async function postBooking(
   description?: string,
 ) {
   return app.inject({
-    method: "POST", url: "/api/v1/bookings",
+    method: "POST",
+    url: "/api/v1/bookings",
     headers: { cookie: await sessionCookie(userId) },
-    payload: description === undefined ? { slotId, partySize } : { slotId, partySize, description },
+    payload:
+      description === undefined
+        ? { slotId, partySize }
+        : { slotId, partySize, description },
   });
 }
 
@@ -107,16 +127,21 @@ async function patchBooking(
   payload: Record<string, unknown>,
   actingUserId: number | null = 1,
 ) {
-  const cookie = actingUserId === null ? null : await sessionCookie(actingUserId);
+  const cookie =
+    actingUserId === null ? null : await sessionCookie(actingUserId);
   return app.inject({
-    method: "PATCH", url: `/api/v1/bookings/${bookingId}`,
+    method: "PATCH",
+    url: `/api/v1/bookings/${bookingId}`,
     ...(cookie ? { headers: { cookie } } : {}),
     payload,
   });
 }
 
 async function reservations() {
-  return testDb.select().from(reservationsTable).orderBy(asc(reservationsTable.id));
+  return testDb
+    .select()
+    .from(reservationsTable)
+    .orderBy(asc(reservationsTable.id));
 }
 
 beforeAll(async () => {
@@ -141,7 +166,9 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
     const created = await postBooking(1, 1, 2);
     const id = created.json().reservations[0].reservationId;
     const before = await reservations();
-    expect((await patchBooking(id, { partySize: 3 }, null)).statusCode).toBe(401);
+    expect((await patchBooking(id, { partySize: 3 }, null)).statusCode).toBe(
+      401,
+    );
     expect(await reservations()).toEqual(before);
   });
 
@@ -149,7 +176,9 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
     const created = await postBooking(1, 1, 2);
     const id = created.json().reservations[0].reservationId;
     const before = await reservations();
-    expect((await patchBooking(id, { userId: 2, partySize: 3 })).statusCode).toBe(400);
+    expect(
+      (await patchBooking(id, { userId: 2, partySize: 3 })).statusCode,
+    ).toBe(400);
     expect(await reservations()).toEqual(before);
   });
 
@@ -162,11 +191,18 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
     const changed = await patchBooking(id, { slotId: 2, partySize: 5 });
     expect(changed.statusCode).toBe(200);
     expect(changed.json()).toMatchObject({
-      bookingId: id, userId: 1, slotId: 2, partySize: 5,
-      reservations: [{ reservationId: id, tableId: 3, seats: 5 }],
+      bookingId: id,
+      hiker: { id: 1 },
+      slot: { id: 2, from: "13:00", to: "14:00" },
+      partySize: 5,
+      tables: [{ id: 3, code: "T3", seats: 5 }],
     });
     const after = (await reservations()).find((row) => row.id === id)!;
-    expect(after).toMatchObject({ slotId: 2, partySize: 5, createdAt: before.createdAt });
+    expect(after).toMatchObject({
+      slotId: 2,
+      partySize: 5,
+      createdAt: before.createdAt,
+    });
   });
 
   it("200: increases a booking across two tables while preserving the creation timestamp", async () => {
@@ -176,7 +212,7 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
 
     const changed = await patchBooking(id, { partySize: 9 });
     expect(changed.statusCode).toBe(200);
-    expect(changed.json().reservations).toHaveLength(2);
+    expect(changed.json().tables).toHaveLength(2);
     const rows = await reservations();
     expect(rows).toHaveLength(2);
     expect(rows.reduce((sum, row) => sum + Number(row.partySize), 0)).toBe(9);
@@ -187,11 +223,13 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
   it("200: reduces a split booking, deletes excess rows and preserves the PATCH ID", async () => {
     const created = await postBooking(1, 2, 10);
     const id = created.json().reservations[1].reservationId;
-    expect((await reservations())).toHaveLength(2);
+    expect(await reservations()).toHaveLength(2);
 
     const changed = await patchBooking(id, { slotId: 1, partySize: 2 });
     expect(changed.statusCode).toBe(200);
-    expect(changed.json().reservations).toMatchObject([{ reservationId: id, tableId: 1, seats: 2 }]);
+    expect(changed.json().tables).toMatchObject([
+      { id: 1, code: "T1", seats: 2 },
+    ]);
     const rows = await reservations();
     expect(rows).toHaveLength(1);
     expect(rows[0].id).toBe(id);
@@ -220,8 +258,14 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
   it("200: old bookings may still change when the slot is more than 48 hours away", async () => {
     const created = await postBooking(1, 1, 2);
     const id = created.json().reservations[0].reservationId;
-    await testDb.update(reservationsTable)
-      .set({ createdAt: new Date(Date.now() - 49 * 60 * 60 * 1000).toISOString().slice(0, 19).replace("T", " ") })
+    await testDb
+      .update(reservationsTable)
+      .set({
+        createdAt: new Date(Date.now() - 49 * 60 * 60 * 1000)
+          .toISOString()
+          .slice(0, 19)
+          .replace("T", " "),
+      })
       .where(eq(reservationsTable.id, id));
     expect((await patchBooking(id, { partySize: 3 })).statusCode).toBe(200);
   });
@@ -229,9 +273,16 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
   it("409: rejects changes when the original slot is tomorrow, even to a later slot", async () => {
     const created = await postBooking(1, 1, 2);
     const id = created.json().reservations[0].reservationId;
-    await testDb.update(timeSlotTable).set({ date: romeDate(1) }).where(eq(timeSlotTable.id, 1));
+    await testDb
+      .update(timeSlotTable)
+      .set({ date: romeDate(1) })
+      .where(eq(timeSlotTable.id, 1));
     const before = await reservations();
-    for (const body of [{ partySize: 3 }, { slotId: 2 }, { description: "New requirements" }]) {
+    for (const body of [
+      { partySize: 3 },
+      { slotId: 2 },
+      { description: "New requirements" },
+    ]) {
       const changed = await patchBooking(id, body);
       expect(changed.statusCode).toBe(409);
       expect(changed.json().error).toMatch(/48 hours/);
@@ -242,7 +293,10 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
   it("409: rejects moving to a slot tomorrow even when the original slot is far away", async () => {
     const created = await postBooking(1, 1, 2);
     const id = created.json().reservations[0].reservationId;
-    await testDb.update(timeSlotTable).set({ date: romeDate(1) }).where(eq(timeSlotTable.id, 2));
+    await testDb
+      .update(timeSlotTable)
+      .set({ date: romeDate(1) })
+      .where(eq(timeSlotTable.id, 2));
     const before = await reservations();
     const changed = await patchBooking(id, { slotId: 2 });
     expect(changed.statusCode).toBe(409);
@@ -264,17 +318,14 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
     expect(await reservations()).toEqual(before);
   });
 
-  it("403: employees cannot change a booking", async () => {
-    const created = await postBooking(1, 1, 2);
-    const id = created.json().reservations[0].reservationId;
-    expect((await patchBooking(id, { partySize: 3 }, 3)).statusCode).toBe(403);
-  });
-
   it("409: completed and canceled reservations cannot be changed", async () => {
     const created = await postBooking(1, 1, 2);
     const id = created.json().reservations[0].reservationId;
     for (const status of ["FULFILLED", "CANCELED"] as const) {
-      await testDb.update(reservationsTable).set({ status }).where(eq(reservationsTable.id, id));
+      await testDb
+        .update(reservationsTable)
+        .set({ status })
+        .where(eq(reservationsTable.id, id));
       expect((await patchBooking(id, { partySize: 3 })).statusCode).toBe(409);
     }
   });
@@ -303,8 +354,16 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
     const changed = await patchBooking(id, { partySize: 6 });
     expect(changed.statusCode).toBe(200);
     const rows = await reservations();
-    expect(rows.filter((row) => row.userId === 1).reduce((sum, row) => sum + Number(row.partySize), 0)).toBe(6);
-    expect(rows.filter((row) => row.userId === 2).reduce((sum, row) => sum + Number(row.partySize), 0)).toBe(4);
+    expect(
+      rows
+        .filter((row) => row.userId === 1)
+        .reduce((sum, row) => sum + Number(row.partySize), 0),
+    ).toBe(6);
+    expect(
+      rows
+        .filter((row) => row.userId === 2)
+        .reduce((sum, row) => sum + Number(row.partySize), 0),
+    ).toBe(4);
   });
 
   it("200: adds, updates, clears, and preserves requirements description across table rows", async () => {
@@ -314,21 +373,32 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
     // Add description without changing slot or partySize
     const added = await patchBooking(id, { description: "  Peanut allergy  " });
     expect(added.statusCode).toBe(200);
-    expect(added.json()).toMatchObject({ bookingId: id, description: "Peanut allergy" });
+    expect(added.json()).toMatchObject({
+      bookingId: id,
+      description: "Peanut allergy",
+    });
 
     // Expanding across two tables while omitting description preserves it on all rows
     const expanded = await patchBooking(id, { partySize: 9 });
     expect(expanded.statusCode).toBe(200);
     expect(expanded.json().description).toBe("Peanut allergy");
-    expect((await reservations()).every((row) => row.description === "Peanut allergy")).toBe(true);
+    expect(
+      (await reservations()).every(
+        (row) => row.description === "Peanut allergy",
+      ),
+    ).toBe(true);
 
     // Clear with whitespace or null
     const clearedWhitespace = await patchBooking(id, { description: "   " });
     expect(clearedWhitespace.statusCode).toBe(200);
     expect(clearedWhitespace.json().description).toBeNull();
-    expect((await reservations()).every((row) => row.description === null)).toBe(true);
+    expect(
+      (await reservations()).every((row) => row.description === null),
+    ).toBe(true);
 
-    const updatedAgain = await patchBooking(id, { description: "Lactose free" });
+    const updatedAgain = await patchBooking(id, {
+      description: "Lactose free",
+    });
     expect(updatedAgain.statusCode).toBe(200);
     const clearedNull = await patchBooking(id, { description: null });
     expect(clearedNull.statusCode).toBe(200);
@@ -343,7 +413,6 @@ describe("MH-46: PATCH /api/v1/bookings/:bookingId", () => {
   });
 });
 
-
 describe("MH-175: booking update emails", () => {
   it("sends one update with the committed booking details", async () => {
     const created = await postBooking(1, 1, 2);
@@ -354,17 +423,26 @@ describe("MH-175: booking update emails", () => {
       allergenId: 1,
     });
     mail.mockClear();
-    const response = await patchBooking(id, { slotId: 2, partySize: 5, description: "Window seat" });
+    const response = await patchBooking(id, {
+      slotId: 2,
+      partySize: 5,
+      description: "Window seat",
+    });
     expect(response.statusCode).toBe(200);
-    expect(await reservations()).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id, slotId: 2, partySize: 5 }),
-    ]));
+    expect(await reservations()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id, slotId: 2, partySize: 5 }),
+      ]),
+    );
     expect(mail).toHaveBeenCalledTimes(1);
-    expect(mail).toHaveBeenCalledWith(expect.objectContaining({
-      to: emails[1], subject: `Booking updated MH-${id}`,
-      text: expect.stringMatching(/Party Size: 5[\s\S]*Allergens: Peanuts/),
-      html: expect.stringContaining("Window seat"),
-    }));
+    expect(mail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: emails[1],
+        subject: `Booking updated MH-${id}`,
+        text: expect.stringMatching(/Party Size: 5[\s\S]*Allergens: Peanuts/),
+        html: expect.stringContaining("Window seat"),
+      }),
+    );
   });
 
   it("does not send an update for a rejected request or a no-op", async () => {
@@ -383,6 +461,8 @@ describe("MH-175: booking update emails", () => {
     mail.mockRejectedValueOnce(new Error("SMTP unavailable"));
     expect((await patchBooking(id, { partySize: 4 })).statusCode).toBe(200);
     expect(mail).toHaveBeenCalledTimes(1);
-    expect((await reservations()).reduce((sum, row) => sum + row.partySize, 0)).toBe(4);
+    expect(
+      (await reservations()).reduce((sum, row) => sum + row.partySize, 0),
+    ).toBe(4);
   });
 });

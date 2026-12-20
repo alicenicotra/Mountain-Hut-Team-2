@@ -1,17 +1,17 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+
+import { positiveIdField, bookingPartySizeField } from "#src/shared/fields";
+import { sendRouteError, sendValidationError } from "#src/shared/errors";
+import { requireHiker } from "#src/shared/hooks/require-role";
+import { SmtpEmailSender, type EmailSender } from "#src/notifications/sender";
+
 import { BookingError, createBooking } from "../services/booking.ts";
-import { hutSlotStartMs } from "../rules/booking-rules.ts";
-import {
-  SmtpEmailSender,
-  type EmailSender,
-} from "../../notifications/sender.ts";
 import { listBookingsForUser } from "../services/list-bookings.ts";
 import {
-  formatBookingRequirements,
-  sendBookingConfirmation,
+  bookingEmailDetails,
+  sendBookingNotification,
 } from "../services/booking-notification.ts";
-import { requireHiker } from "#src/shared/hooks/require-role";
 
 export interface BookingRoutesOptions {
   emailSender?: EmailSender;
@@ -19,10 +19,10 @@ export interface BookingRoutesOptions {
 
 const bookingSchema = z
   .object({
-    slotId: z.number().int().positive(),
-    partySize: z.number().int().positive().max(1000),
+    slotId: positiveIdField,
+    partySize: bookingPartySizeField,
     description: z.string().max(1000).optional(),
-    allergenIds: z.array(z.number().int().positive()).optional().default([]),
+    allergenIds: z.array(positiveIdField).optional().default([]),
     requirements: z.string().max(1000).optional(),
   })
   .strict();
@@ -100,10 +100,11 @@ hiker can have one active booking per slot.`,
       const parsed = bookingSchema.safeParse(request.body);
 
       if (!parsed.success) {
-        return reply.status(400).send({
-          error: "Invalid request body",
-          details: parsed.error.issues,
-        });
+        return sendValidationError(
+          reply,
+          "Invalid request body",
+          parsed.error.issues,
+        );
       }
 
       try {
@@ -122,15 +123,14 @@ hiker can have one active booking per slot.`,
 
         // Send email to hiker
         try {
-          const slotStart = new Date(
-            hutSlotStartMs(booking.date, booking.from),
-          );
-          const slotEnd = new Date(hutSlotStartMs(booking.date, booking.to));
           const reference = `MH-${booking.reservations[0]?.reservationId ?? booking.slotId}`;
           const hikerName =
             `${request.user!.name} ${request.user!.surname}`.trim();
-
-          const emailRequirements = formatBookingRequirements(
+          const details = bookingEmailDetails(
+            reference,
+            hikerName,
+            booking,
+            booking.partySize,
             booking.description,
             booking.allergens.map((allergen) => allergen.name),
           );
@@ -138,14 +138,12 @@ hiker can have one active booking per slot.`,
           // This is a bit hacky, but:
           // 1. The `requireHiker` prehandler ensures that the user is a registered hiker
           // 2. The database schema forces hikers to always have an email address
-          sendBookingConfirmation(mailSender, request.user!.email ?? "", {
-            reference,
-            hikerName,
-            slotStart,
-            slotEnd,
-            partySize: booking.partySize,
-            requirements: emailRequirements,
-          }).catch((err) => {
+          sendBookingNotification(
+            mailSender,
+            request.user!.email ?? "",
+            details,
+            "confirmation",
+          ).catch((err) => {
             request.log.error(err, "Failed to send booking confirmation email");
           });
         } catch (err) {
@@ -154,16 +152,7 @@ hiker can have one active booking per slot.`,
 
         return reply.status(201).send(booking);
       } catch (error) {
-        if (error instanceof BookingError) {
-          return reply.status(error.statusCode).send({
-            error: error.message,
-          });
-        }
-
-        request.log.error(error);
-        return reply.status(500).send({
-          error: "Internal server error",
-        });
+        return sendRouteError(request, reply, error, BookingError);
       }
     },
   );

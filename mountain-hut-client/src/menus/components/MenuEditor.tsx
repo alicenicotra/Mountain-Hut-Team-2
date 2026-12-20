@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import type { Dish, Menu } from "../types/menu.ts";
 import Icon from "../../shared/components/Icon.tsx";
 import { inputBase, primaryButton } from "../../shared/styles.ts";
+import Notice from "../../shared/components/Notice.tsx";
 
 const MIN_COURSES = 6;
 const MAX_COURSES = 12;
@@ -126,10 +127,6 @@ export default function MenuEditor({ menu, dishes, onSave, onNewDish }: MenuEdit
           + Add course
         </button>
       )}
-      <p className="flex items-start gap-2 text-sm text-amber-800">
-        <Icon name="info" className="w-4 h-4 mt-0.5" />
-        Course positions are for editing only: the current backend saves dish associations, not their order.
-      </p>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 pt-4">
         <span className="text-base text-stone-600"><span className="text-2xl font-semibold text-stone-900">{selected.length}</span> selected {selected.length === 1 ? "dish" : "dishes"}</span>
         <button type="submit" disabled={!valid || saving} className={primaryButton}>
@@ -137,10 +134,9 @@ export default function MenuEditor({ menu, dishes, onSave, onNewDish }: MenuEdit
         </button>
       </div>
       {error && (
-        <p role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
-          <Icon name="warning" className="w-5 h-5" />
+        <Notice>
           {error}
-        </p>
+        </Notice>
       )}
     </form>
   );

@@ -1,3 +1,4 @@
+import { coercedPositiveIdField } from "#src/shared/fields";
 import { z } from "zod";
 
 export const partyMemberSchema = z.object({
@@ -15,7 +16,7 @@ export const hikePartySchema = z.object({
 });
 
 export const hikeIdParamsSchema = z.object({
-  id: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  id: coercedPositiveIdField.max(Number.MAX_SAFE_INTEGER),
 });
 
 export type HikePartyInput = z.infer<typeof hikePartySchema>;

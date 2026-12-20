@@ -8,7 +8,7 @@ import {
   tablesTable,
   timeSlotTable,
   usersTable,
-} from "../../../src/db/schema.ts";
+} from "#src/db/schema";
 
 describe("schema table definitions", () => {
   it("defines unique user emails, table codes, and allergen names", () => {
@@ -47,16 +47,19 @@ describe("schema table definitions", () => {
   });
 
   it("declares cascading foreign keys for association rows", () => {
-    const tableAvailabilityForeignKeys =
-      getTableConfig(tableAvailabilityTable).foreignKeys;
-    const reservationAllergensForeignKeys =
-      getTableConfig(reservationAllergensTable).foreignKeys;
+    const tableAvailabilityForeignKeys = getTableConfig(
+      tableAvailabilityTable,
+    ).foreignKeys;
+    const reservationAllergensForeignKeys = getTableConfig(
+      reservationAllergensTable,
+    ).foreignKeys;
 
     expect(tableAvailabilityForeignKeys).toHaveLength(2);
     expect(reservationAllergensForeignKeys).toHaveLength(2);
     expect(
-      [...tableAvailabilityForeignKeys, ...reservationAllergensForeignKeys]
-        .map((foreignKey) => foreignKey.onDelete),
+      [...tableAvailabilityForeignKeys, ...reservationAllergensForeignKeys].map(
+        (foreignKey) => foreignKey.onDelete,
+      ),
     ).toContain("cascade");
     for (const foreignKey of [
       ...tableAvailabilityForeignKeys,

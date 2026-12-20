@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { Client } from "@libsql/client";
 import argon2 from "argon2";
 import { tablesTable, usersTable } from "#src/db/schema";
@@ -10,7 +18,11 @@ import { resetTestDatabase } from "../../test-database.ts";
 vi.mock("#src/db/database", async () => {
   const { createIsolatedTestDatabase } = await import("../../test-database.ts");
   const { db, client, cleanup } = createIsolatedTestDatabase();
-  return { db, __integrationTestClient: client, __integrationTestCleanup: cleanup };
+  return {
+    db,
+    __integrationTestClient: client,
+    __integrationTestCleanup: cleanup,
+  };
 });
 
 const { db } = await import("#src/db/database");
@@ -83,9 +95,27 @@ beforeEach(async () => {
   await resetTestDatabase(client);
   await db.insert(tablesTable).values(TABLES);
   await db.insert(usersTable).values([
-    { email: "employee@occupancy.test", name: "Test", surname: "Employee", passwordHash, type: "EMPLOYEE" },
-    { email: "hiker@occupancy.test", name: "Test", surname: "Hiker", passwordHash, type: "HIKER" },
-    { email: "second@occupancy.test", name: "Second", surname: "Hiker", passwordHash, type: "HIKER" },
+    {
+      email: "employee@occupancy.test",
+      name: "Test",
+      surname: "Employee",
+      passwordHash,
+      type: "EMPLOYEE",
+    },
+    {
+      email: "hiker@occupancy.test",
+      name: "Test",
+      surname: "Hiker",
+      passwordHash,
+      type: "HIKER",
+    },
+    {
+      email: "second@occupancy.test",
+      name: "Second",
+      surname: "Hiker",
+      passwordHash,
+      type: "HIKER",
+    },
   ]);
   employeeCookie = await login("employee@occupancy.test");
   hikerCookie = await login("hiker@occupancy.test");
@@ -102,17 +132,25 @@ afterAll(async () => {
   }
 });
 
-async function createSlot(overrides: {
-  date?: string;
-  from?: string;
-  to?: string;
-  tableIds?: number[];
-} = {}): Promise<number> {
+async function createSlot(
+  overrides: {
+    date?: string;
+    from?: string;
+    to?: string;
+    tableIds?: number[];
+  } = {},
+): Promise<number> {
   const response = await app.inject({
     method: "POST",
     url: "/api/v1/slots",
     headers: { cookie: employeeCookie },
-    payload: { date: DAY, from: "12:00", to: "13:00", tableIds: [1, 2], ...overrides },
+    payload: {
+      date: DAY,
+      from: "12:00",
+      to: "13:00",
+      tableIds: [1, 2],
+      ...overrides,
+    },
   });
   expect(response.statusCode).toBe(201);
   return response.json().id;
@@ -127,7 +165,11 @@ function book(slotId: number, partySize: number, cookie = hikerCookie) {
   });
 }
 
-async function placeBooking(slotId: number, partySize: number, cookie = hikerCookie) {
+async function placeBooking(
+  slotId: number,
+  partySize: number,
+  cookie = hikerCookie,
+) {
   const response = await book(slotId, partySize, cookie);
   expect(response.statusCode).toBe(201);
   return response.json<Booking>();
@@ -153,11 +195,20 @@ async function getSlot(id: number): Promise<Slot> {
   return response.json<Slot>();
 }
 
-function expectOccupancy(slot: Slot, total: number, booked: number, free: number) {
+function expectOccupancy(
+  slot: Slot,
+  total: number,
+  booked: number,
+  free: number,
+) {
   expect(slot.totalSeats).toBe(total);
   expect(slot.tables.reduce((sum, table) => sum + table.seats, 0)).toBe(total);
-  expect(slot.tables.reduce((sum, table) => sum + table.booked, 0)).toBe(booked);
-  expect(slot.tables.reduce((sum, table) => sum + table.seats - table.booked, 0)).toBe(free);
+  expect(slot.tables.reduce((sum, table) => sum + table.booked, 0)).toBe(
+    booked,
+  );
+  expect(
+    slot.tables.reduce((sum, table) => sum + table.seats - table.booked, 0),
+  ).toBe(free);
   for (const table of slot.tables) {
     expect(table.booked).toBeGreaterThanOrEqual(0);
     expect(table.booked).toBeLessThanOrEqual(table.seats);
@@ -195,7 +246,9 @@ describe("MH-200 - Monitor occupancy integration", () => {
         headers: { cookie: employeeCookie },
       });
       expect(response.statusCode).toBe(400);
-      expect(response.json()).toMatchObject({ error: "Invalid path parameters" });
+      expect(response.json()).toMatchObject({
+        error: "Invalid path parameters",
+      });
     }
   });
 
@@ -223,7 +276,9 @@ describe("MH-200 - Monitor occupancy integration", () => {
     const slots = await listSlots(DAY, NEXT_DAY);
     expect(slots.map((slot) => slot.id)).toEqual([regularId, emptyId]);
     expectOccupancy(slots[0], 10, 0, 10);
-    expect(slots[0].tables).toEqual(TABLES.map((table) => ({ ...table, booked: 0 })));
+    expect(slots[0].tables).toEqual(
+      TABLES.map((table) => ({ ...table, booked: 0 })),
+    );
     expectOccupancy(slots[1], 0, 0, 0);
     expect(slots[1].tables).toEqual([]);
   });
@@ -275,9 +330,11 @@ describe("MH-200 - Monitor occupancy integration", () => {
     const [remaining] = await listSlots();
     expectOccupancy(remaining, 10, 2, 8);
     for (const table of remaining.tables) {
-      expect(table.booked).toBe(second.reservations
-        .filter((row) => row.tableId === table.id)
-        .reduce((sum, row) => sum + row.seats, 0));
+      expect(table.booked).toBe(
+        second.reservations
+          .filter((row) => row.tableId === table.id)
+          .reduce((sum, row) => sum + row.seats, 0),
+      );
     }
   });
 
@@ -292,13 +349,19 @@ describe("MH-200 - Monitor occupancy integration", () => {
     expectOccupancy(before[1], 10, 2, 8);
 
     const resized = await app.inject({
-      method: "PATCH", url, headers: { cookie: hikerCookie }, payload: { partySize: 4 },
+      method: "PATCH",
+      url,
+      headers: { cookie: hikerCookie },
+      payload: { partySize: 4 },
     });
     expect(resized.statusCode).toBe(200);
     expectOccupancy((await listSlots())[0], 10, 4, 6);
 
     const moved = await app.inject({
-      method: "PATCH", url, headers: { cookie: hikerCookie }, payload: { slotId: dinner },
+      method: "PATCH",
+      url,
+      headers: { cookie: hikerCookie },
+      payload: { slotId: dinner },
     });
     expect(moved.statusCode).toBe(200);
     const after = await listSlots();

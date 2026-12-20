@@ -1,18 +1,20 @@
 import { z } from "zod";
-import { emailField, nameField, phoneField, phoneFormat } from "../shared/fields.ts";
+import { emailField, nameField, phoneField, phoneFormat, normalizePhoneNumber, passwordField, accountProfileFields } from "../shared/fields.ts";
 
 //
 // QUERY
 //
 // Searches use the same normalization as stored values, so they always match
 export const getUserQuerySchema = z.object({
+  // MH-274: free text, matched against the start of name, surname and email, or digits of the phone
+  q: z.string().trim().min(2).max(100).optional(),
   email: z.string().trim().toLowerCase().optional(),
   name: z.string().trim().optional(),
   surname: z.string().trim().optional(),
   phoneNumber: z
     .string()
     .trim()
-    .transform((value) => value.replace(/[\s()-]/g, ""))
+    .transform(normalizePhoneNumber)
     .optional(),
 });
 
@@ -23,15 +25,11 @@ export type GetUserQuery = z.infer<typeof getUserQuerySchema>;
 //
 const contactFields = z.object({
   email: emailField,
-  name: nameField("Name"),
-  surname: nameField("Surname"),
-  phoneNumber: phoneField,
-  notes: z.string().optional(),
-  emergencyContact: phoneFormat.optional(),
+  ...accountProfileFields,
 });
 
 export const standardUserCreationSchema = contactFields.extend({
-  password: z.string().min(8, "Password must be at least 8 characters long"),
+  password: passwordField,
   type: z.enum(["HIKER", "EMPLOYEE", "WARDEN"]),
 });
 

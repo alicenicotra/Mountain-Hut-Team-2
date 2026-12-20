@@ -7,27 +7,19 @@ import {
   it,
   vi,
 } from "vitest";
-import type { Client } from "@libsql/client";
 import argon2 from "argon2";
-import { usersTable } from "../../../src/db/schema.ts";
+import { usersTable } from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
+import { loginAndGetCookie } from "../helpers/auth.ts";
+import { getMockedDatabase } from "../helpers/db.ts";
 
-vi.mock("../../../src/db/database.ts", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return { db, __userTestClient: client, __userTestCleanup: cleanup };
+vi.mock("#src/db/database", async () => {
+  const { createMockDatabaseModule } = await import("../helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const {
-  db: testDb,
-  __userTestClient: client,
-  __userTestCleanup: cleanup,
-} = (await import("../../../src/db/database.ts")) as unknown as {
-  db: (typeof import("../../../src/db/database.ts"))["db"];
-  __userTestClient: Client;
-  __userTestCleanup: () => void;
-};
-const { buildApp } = await import("../../../src/server.ts");
+const { db: testDb, client, cleanup } = await getMockedDatabase();
+const { buildApp } = await import("#src/server");
 
 const app = buildApp({ logger: false });
 
@@ -72,19 +64,7 @@ async function seedUsers() {
 }
 
 async function login(email: string): Promise<string> {
-  const res = await app.inject({
-    method: "POST",
-    url: "/api/v1/auth/login",
-    payload: { email, password: TEST_PASSWORD },
-  });
-  expect(res.statusCode).toBe(200);
-  const header = res.headers["set-cookie"];
-  const cookie = (Array.isArray(header) ? header : [header])
-    .filter((v): v is string => typeof v === "string")
-    .map((v) => v.split(";")[0])
-    .join("; ");
-  expect(cookie).not.toBe("");
-  return cookie;
+  return loginAndGetCookie(app, email, TEST_PASSWORD);
 }
 
 beforeAll(async () => {
@@ -277,5 +257,122 @@ describe("GET /api/v1/users integration tests", () => {
 
       expect(res.statusCode).toBe(404);
     });
+  });
+});
+
+// MH-274: the staff find a hiker while typing, without the whole name
+describe("GET /api/v1/users?q= (search while typing)", () => {
+  async function search(q: string) {
+    return app.inject({
+      method: "GET",
+      url: `/api/v1/users?${new URLSearchParams({ q })}`,
+      headers: { cookie: employeeCookie },
+    });
+  }
+
+  const names = (res: { json: () => { name: string }[] }) =>
+    res.json().map((user) => user.name);
+
+  beforeEach(async () => {
+    await testDb.insert(usersTable).values([
+      {
+        email: "giulia.verdi@example.com",
+        passwordHash,
+        name: "Giulia",
+        surname: "Verdi",
+        phoneNumber: "+393337778899",
+        type: "HIKER",
+      },
+      // created at the hut, without email or phone
+      {
+        email: null,
+        passwordHash: null,
+        name: "Gianni",
+        surname: null,
+        phoneNumber: null,
+        type: "THROWAWAY",
+      },
+    ]);
+  });
+
+  it.each(["gi", "GI", "Giu"])(
+    "finds the people whose name starts with %j",
+    async (q) => {
+      const res = await search(q);
+
+      expect(res.statusCode).toBe(200);
+      expect(names(res)).toContain("Giulia");
+    },
+  );
+
+  it("also finds people without surname, email or phone", async () => {
+    const res = await search("gian");
+
+    expect(res.statusCode).toBe(200);
+    expect(names(res)).toEqual(["Gianni"]);
+  });
+
+  it("matches the start of the surname and of the email", async () => {
+    expect(names(await search("verd"))).toEqual(["Giulia"]);
+    expect(names(await search("luca.ne"))).toEqual(["Luca"]);
+  });
+
+  it("needs every word to match, in any order", async () => {
+    expect(names(await search("giulia ver"))).toEqual(["Giulia"]);
+    expect(names(await search("verdi g"))).toEqual(["Giulia"]);
+    expect((await search("giulia neri")).statusCode).toBe(404);
+  });
+
+  it("does not match the middle of a word", async () => {
+    expect((await search("ulia")).statusCode).toBe(404);
+  });
+
+  it.each(["333 7778", "+39 333 7778899", "7778899"])(
+    "finds the phone numbers that contain the digits of %j",
+    async (q) => {
+      expect(names(await search(q))).toEqual(["Giulia"]);
+    },
+  );
+
+  it("treats % and _ as plain characters, not as wildcards", async () => {
+    expect((await search("%%")).statusCode).toBe(404);
+    expect((await search("g_")).statusCode).toBe(404);
+  });
+
+  it("refuses a search shorter than 2 characters", async () => {
+    expect((await search("g")).statusCode).toBe(400);
+  });
+
+  it("returns at most 20 people, sorted by surname", async () => {
+    await testDb.insert(usersTable).values(
+      Array.from({ length: 25 }, (_, i) => ({
+        email: `walker${i}@example.com`,
+        passwordHash,
+        name: "Walker",
+        surname: `Surname ${String(i).padStart(2, "0")}`,
+        phoneNumber: `+3934000000${String(i).padStart(2, "0")}`,
+        type: "HIKER" as const,
+      })),
+    );
+
+    const res = await search("walker");
+
+    expect(res.statusCode).toBe(200);
+    const surnames = res
+      .json()
+      .map((user: { surname: string }) => user.surname);
+    expect(surnames).toHaveLength(20);
+    expect(surnames[0]).toBe("Surname 00");
+    expect(surnames[19]).toBe("Surname 19");
+  });
+
+  it("is for staff only", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/v1/users?q=gi",
+      headers: { cookie: hikerCookie },
+    });
+
+    expect(res.statusCode).toBe(403);
   });
 });

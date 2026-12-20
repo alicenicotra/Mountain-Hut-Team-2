@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { todayString } from "../../../src/shared/utils/date.ts";
-import { mondayOf } from "../../../src/slots/utils/week-date.ts";
+import { startOfWeek } from "../../../src/shared/utils/date.ts";
 
 function addDays(date: string, days: number): string {
   const result = new Date(`${date}T00:00:00.000Z`);
@@ -20,7 +20,7 @@ describe("MH-129 mock weekly schedule copy", () => {
     const { copyWeek, createSlot, getSlots } = await import("../../../src/slots/api/slots-api.ts");
 
     const sourceDay = todayString();
-    const sourceWeekStart = mondayOf(sourceDay);
+    const sourceWeekStart = startOfWeek(sourceDay);
     const targetWeekStart = addDays(sourceWeekStart, 7);
     const targetDay = addDays(sourceDay, 7);
     const request = { sourceWeekStart, targetWeekStart, weeks: 1 };

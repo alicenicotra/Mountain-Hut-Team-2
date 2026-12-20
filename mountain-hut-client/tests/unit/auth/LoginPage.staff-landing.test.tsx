@@ -62,6 +62,25 @@ describe('LoginPage landing page by role', () => {
     expect(await screen.findByText('Landed on /employee/menus')).toBeInTheDocument()
   })
 
+  // MH-274: e.g. the "Log in" link of Book a table, a page staff can not open
+  it.each(['/booking', '/my-bookings', '/my-hikes'])('sends staff to the dashboard when they came from %s', async (from) => {
+    renderLogin(null, 'WARDEN', from)
+    await submitLogin()
+    expect(await screen.findByText('Landed on /employee')).toBeInTheDocument()
+  })
+
+  it('sends hikers to their page when they came from the staff area', async () => {
+    renderLogin(null, 'HIKER', '/employee/slots')
+    await submitLogin()
+    expect(await screen.findByText('Landed on /booking')).toBeInTheDocument()
+  })
+
+  it('still sends hikers back to Book a table', async () => {
+    renderLogin(null, 'HIKER', '/booking')
+    await submitLogin()
+    expect(await screen.findByText('Landed on /booking')).toBeInTheDocument()
+  })
+
   it('offers the dashboard to staff who are already logged in', () => {
     renderLogin(userOf('EMPLOYEE'), 'EMPLOYEE')
     expect(screen.getByRole('link', { name: 'Open dashboard' })).toHaveAttribute('href', '/employee')

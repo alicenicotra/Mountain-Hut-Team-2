@@ -35,7 +35,8 @@ All `/api` requests are proxied to the Fastify backend at `http://localhost:3000
 | `npm run test:unit`     | Run only `tests/unit/`                                    |
 | `npm run test:watch`    | Run Vitest in watch mode                                  |
 | `npm run test:coverage` | Generate V8 code coverage report                          |
-| `npm run test:e2e`      | Run Playwright end-to-end tests (`tests/e2e/`)            |
+| `npm run test:e2e`      | Run Playwright against isolated application stacks      |
+| `npm run test:e2e:external` | Run against a manually started backend (legacy)       |
 
 ---
 
@@ -167,6 +168,44 @@ VITE_MAIL_SERVICE_URL=http://localhost:8025
 ```
 
 ---
+
+## End-to-end testing (MH-276)
+
+Install dependencies in both packages and install the Chromium browser before
+running `npm run test:e2e` on macOS, Linux or Windows. No manually started backend
+is required. The runner uses four Playwright shards by default on macOS,
+two on Linux and one on Windows, with one worker, a fresh temporary SQLite database, and
+independent backend and Vite ports per shard. The normal local database is never
+seeded or modified. A test-only seed makes the first overdue alert due at startup,
+and SMTP is restricted to localhost (port 1025); Mailpit is optional for browser
+tests, not a replacement for the separate SMTP delivery integration tests.
+
+```bash
+# Compare elapsed times with identical isolated setup (macOS/Linux)
+E2E_SHARDS=1 npm run test:e2e
+E2E_SHARDS=2 npm run test:e2e
+
+# Run one file only (one shard unless explicitly configured)
+npm run test:e2e -- overdue-hikers.e2e.test.ts
+
+# A grep filter retains the platform's default shard count
+npm run test:e2e -- --grep booking
+
+# Legacy workflow for a manually started backend and database
+npm run test:e2e:external
+```
+
+On Windows PowerShell, use `$env:E2E_SHARDS = '2'` before running the npm
+command to override the default. Remove it with `Remove-Item Env:E2E_SHARDS`.
+The runner owns both backend and Vite processes and cleans up temporary databases
+after each run. Local output is prefixed by shard. Failure diagnostics (backend
+and Vite logs) are saved in `test-results/server-logs`, cleared at the beginning
+of each run. Playwright results and CI HTML reports are separated by shard.
+`E2E_SHARDS` accepts 1–4; only increase it after benchmarking available CPU and
+memory. Keep one worker per database because scenarios mutate shared state.
+
+---
+
 
 ## Test Structure
 

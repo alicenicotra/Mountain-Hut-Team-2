@@ -1,5 +1,6 @@
 import type { Course, MealAllergen, MealDish } from "../types/meal.ts";
 import type { MealMenu } from "../types/meal.ts";
+import { shiftDate } from "../../shared/utils/date.ts";
 
 export const COURSE_ORDER: Course[] = ["APPETIZER", "MAIN", "SIDE", "DESSERT", "BEVERAGE"];
 
@@ -24,21 +25,14 @@ export function conflictingAllergens(allergens: MealAllergen[], avoid: number[])
   return allergens.filter((allergen) => avoid.includes(allergen.id));
 }
 
-// Date-only arithmetic in UTC, so it is the same in every time zone
-export function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
 export function nextDays(start: string, count: number): string[] {
-  return Array.from({ length: count }, (_, i) => addDays(start, i));
+  return Array.from({ length: count }, (_, i) => shiftDate(start, i));
 }
 
 // "Today", "Tomorrow", then "Mon 23 Nov"
 export function dayChipLabel(date: string, today: string): string {
   if (date === today) return "Today";
-  if (date === addDays(today, 1)) return "Tomorrow";
+  if (date === shiftDate(today, 1)) return "Tomorrow";
   return new Date(`${date}T00:00:00.000Z`).toLocaleDateString("en-GB", {
     weekday: "short",
     day: "numeric",

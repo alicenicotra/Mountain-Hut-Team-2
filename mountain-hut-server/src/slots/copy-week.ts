@@ -1,4 +1,6 @@
-import { and, gte, inArray, lte, ne } from "drizzle-orm";
+import { appendToGroup } from "#src/shared/collections";
+import { nonCanceledReservation } from "../booking/repositories/booking-repository.ts";
+import { and, gte, inArray, lte } from "drizzle-orm";
 import { db } from "../db/database.ts";
 import { reservationsTable, tableAvailabilityTable, timeSlotTable } from "../db/schema.ts";
 import { todayString } from "./slot-rules.ts";
@@ -67,7 +69,7 @@ export async function copyWeeklySchedule(input: CopyWeekInput) {
           .from(reservationsTable)
           .where(and(
             inArray(reservationsTable.slotId, destinationIds),
-            ne(reservationsTable.status, "CANCELED"),
+            nonCanceledReservation(),
           ))
           .limit(1);
         if (activeBookings.length > 0) {
@@ -85,9 +87,7 @@ export async function copyWeeklySchedule(input: CopyWeekInput) {
 
       const tablesBySourceSlot = new Map<number, number[]>();
       for (const { slotId, tableId } of links) {
-        const tableIds = tablesBySourceSlot.get(slotId) ?? [];
-        tableIds.push(tableId);
-        tablesBySourceSlot.set(slotId, tableIds);
+        appendToGroup(tablesBySourceSlot, slotId, tableId);
       }
 
       if (destinationIds.length > 0) {

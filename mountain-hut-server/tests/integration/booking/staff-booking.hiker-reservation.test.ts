@@ -7,7 +7,6 @@ import {
   it,
   vi,
 } from "vitest";
-import type { Client } from "@libsql/client";
 import argon2 from "argon2";
 import { asc } from "drizzle-orm";
 import {
@@ -16,40 +15,20 @@ import {
   timeSlotTable,
   tablesTable,
   tableAvailabilityTable,
-} from "../../../src/db/schema.ts";
+} from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
+import { loginAndGetCookie } from "../helpers/auth.ts";
+import { romeDate } from "../helpers/date.ts";
+import { getMockedDatabase } from "../helpers/db.ts";
 
-vi.mock("../../../src/db/database.ts", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return {
-    db,
-    __integrationTestClient: client,
-    __integrationTestCleanup: cleanup,
-  };
+vi.mock("#src/db/database", async () => {
+  const { createMockDatabaseModule } = await import("../helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const { db: testDb } = await import("../../../src/db/database.ts");
-const { __integrationTestClient: client, __integrationTestCleanup: cleanup } =
-  (await import("../../../src/db/database.ts")) as unknown as {
-    __integrationTestClient: Client;
-    __integrationTestCleanup: () => void;
-  };
-const { buildApp } = await import("../../../src/server.ts");
+const { db: testDb, client, cleanup } = await getMockedDatabase();
+const { buildApp } = await import("#src/server");
 const app = buildApp({ logger: false });
-
-function romeDate(daysFromToday: number): string {
-  const date = new Date(Date.now() + daysFromToday * 24 * 60 * 60 * 1000);
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Rome",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const part = (type: string) =>
-    parts.find((item) => item.type === type)!.value;
-  return `${part("year")}-${part("month")}-${part("day")}`;
-}
 
 const TEST_PASSWORD = "mh24-staff-integration-password";
 let passwordHash = "";
@@ -67,19 +46,7 @@ const emails: Record<number, string> = {
 };
 
 async function sessionCookie(userId: number): Promise<string> {
-  const login = await app.inject({
-    method: "POST",
-    url: "/api/v1/auth/login",
-    payload: { email: emails[userId], password: TEST_PASSWORD },
-  });
-  expect(login.statusCode).toBe(200);
-  const header = login.headers["set-cookie"];
-  const cookie = (Array.isArray(header) ? header : [header])
-    .filter((value): value is string => typeof value === "string")
-    .map((value) => value.split(";")[0])
-    .join("; ");
-  expect(cookie).not.toBe("");
-  return cookie;
+  return loginAndGetCookie(app, emails[userId], TEST_PASSWORD);
 }
 
 async function postStaffBooking(
@@ -284,6 +251,27 @@ describe("MH-24: Integration tests — Reserve for a hiker (MH-07)", () => {
       expect(slot1After.availableSeats).toBe(8);
     });
 
+    it("saves the allergies and notes written by staff", async () => {
+      const res = await postStaffBooking({
+        hikerId: 1,
+        slotId: 1,
+        partySize: 2,
+        description: "  Peanut allergy  ",
+      });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.json().description).toBe("Peanut allergy");
+      expect((await reservationRows())[0].description).toBe("Peanut allergy");
+
+      const tooLong = await postStaffBooking({
+        hikerId: 2,
+        slotId: 1,
+        partySize: 2,
+        description: "a".repeat(1001),
+      });
+      expect(tooLong.statusCode).toBe(400);
+    });
+
     it("WARDEN reserves for a registered HIKER; follows the same lifecycle", async () => {
       const res = await postStaffBooking(
         { hikerId: 2, slotId: 1, partySize: 2 },
@@ -337,7 +325,7 @@ describe("MH-24: Integration tests — Reserve for a hiker (MH-07)", () => {
   describe("Suite 2: Late-Booking Window & Cutoff Rules (Staff vs Hiker)", () => {
     it("within 2 hours of slot start: Hiker self-booking is rejected (409) while Staff booking succeeds (201)", async () => {
       const { hutSlotStartMs } =
-        await import("../../../src/booking/rules/booking-rules.ts");
+        await import("#src/booking/rules/booking-rules");
       // Set system clock to 11:15 (45 minutes before slot 1 start at 12:00)
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date(hutSlotStartMs(futureDate1, "11:15")));
@@ -365,7 +353,7 @@ describe("MH-24: Integration tests — Reserve for a hiker (MH-07)", () => {
 
     it("staff can reserve for a hiker up to 1 second before slot start", async () => {
       const { hutSlotStartMs } =
-        await import("../../../src/booking/rules/booking-rules.ts");
+        await import("#src/booking/rules/booking-rules");
       // Slot 1 starts at 12:00
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date(hutSlotStartMs(futureDate1, "12:00") - 1000));
@@ -384,7 +372,7 @@ describe("MH-24: Integration tests — Reserve for a hiker (MH-07)", () => {
 
     it("staff CANNOT reserve for a slot that has already started (409)", async () => {
       const { hutSlotStartMs } =
-        await import("../../../src/booking/rules/booking-rules.ts");
+        await import("#src/booking/rules/booking-rules");
       // Slot 1 starts at 12:00; test at 12:05
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date(hutSlotStartMs(futureDate1, "12:05")));
@@ -405,7 +393,7 @@ describe("MH-24: Integration tests — Reserve for a hiker (MH-07)", () => {
 
     it("staff CANNOT reserve for a slot at the exact start timestamp (409)", async () => {
       const { hutSlotStartMs } =
-        await import("../../../src/booking/rules/booking-rules.ts");
+        await import("#src/booking/rules/booking-rules");
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date(hutSlotStartMs(futureDate1, "12:00")));
 

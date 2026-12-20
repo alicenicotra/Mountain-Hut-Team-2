@@ -1,3 +1,4 @@
+import { HUT_TIME_ZONE, dateTimeParts } from "#src/shared/date-time";
 // Pure rules for slots, no database access.
 // Dates are "YYYY-MM-DD" and times "HH:MM": zero padded, so comparing
 // the strings gives the same result as comparing the dates/times.
@@ -8,13 +9,13 @@ export interface TimeRange {
 }
 
 const hutDateFormatter = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Europe/Rome",
+  timeZone: HUT_TIME_ZONE,
   year: "numeric",
   month: "2-digit",
   day: "2-digit",
 });
 const hutTimeFormatter = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Europe/Rome",
+  timeZone: HUT_TIME_ZONE,
   hour: "2-digit",
   minute: "2-digit",
   hourCycle: "h23",
@@ -22,23 +23,13 @@ const hutTimeFormatter = new Intl.DateTimeFormat("en-GB", {
 
 // Date in the hut's timezone as "YYYY-MM-DD"
 export function todayString(now: Date = new Date()): string {
-  const parts = Object.fromEntries(
-    hutDateFormatter
-      .formatToParts(now)
-      .filter((part) => part.type !== "literal")
-      .map((part) => [part.type, part.value]),
-  );
+  const parts = dateTimeParts(hutDateFormatter, now);
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 // Time in the hut's timezone as "HH:MM"
 export function currentTimeString(now: Date = new Date()): string {
-  const parts = Object.fromEntries(
-    hutTimeFormatter
-      .formatToParts(now)
-      .filter((part) => part.type !== "literal")
-      .map((part) => [part.type, part.value]),
-  );
+  const parts = dateTimeParts(hutTimeFormatter, now);
   return `${parts.hour}:${parts.minute}`;
 }
 

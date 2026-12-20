@@ -11,7 +11,7 @@ vi.mock("nodemailer", () => ({
   },
 }));
 
-import { SmtpEmailSender } from "../../../src/notifications/sender.ts";
+import { SmtpEmailSender } from "#src/notifications/sender";
 
 const email = {
   to: "hiker@example.test",

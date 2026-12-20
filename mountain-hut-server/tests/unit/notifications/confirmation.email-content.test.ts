@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   renderBookingConfirmation,
-  sendBookingConfirmation,
+  sendBookingNotification,
   type BookingConfirmation,
-} from "../../../src/booking/services/booking-notification.ts";
-import { renderTemporaryAccountEmail } from "../../../src/notifications/utils.ts";
+} from "#src/booking/services/booking-notification";
+import { renderTemporaryAccountEmail } from "#src/notifications/utils";
 
 const booking: BookingConfirmation = {
   reference: "MH-123",
@@ -92,7 +92,7 @@ describe("MH-79 — confirmation email template", () => {
   });
 });
 
-describe("MH-79 — sendBookingConfirmation", () => {
+describe("MH-79 — sendBookingNotification", () => {
   it("sends one email to the requested address and returns true", async () => {
     const send = vi.fn(
       async (_email: {
@@ -103,10 +103,11 @@ describe("MH-79 — sendBookingConfirmation", () => {
       }) => {},
     );
 
-    const result = await sendBookingConfirmation(
+    const result = await sendBookingNotification(
       { send },
       "mario@example.com",
       booking,
+      "confirmation",
     );
 
     expect(result).toBe(true);
@@ -123,16 +124,17 @@ describe("MH-79 — sendBookingConfirmation", () => {
     });
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    const result = await sendBookingConfirmation(
+    const result = await sendBookingNotification(
       { send },
       "mario@example.com",
       booking,
+      "confirmation",
     );
 
     expect(result).toBe(false);
     expect(send).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith(
-      "Confirmation email failed for booking MH-123:",
+      "confirmation email failed for booking MH-123:",
       "SMTP connection refused",
     );
     expect(JSON.stringify(log.mock.calls)).not.toContain("No peanuts");
@@ -145,10 +147,15 @@ describe("MH-79 — sendBookingConfirmation", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(
-      sendBookingConfirmation({ send }, "mario@example.com", booking),
+      sendBookingNotification(
+        { send },
+        "mario@example.com",
+        booking,
+        "confirmation",
+      ),
     ).resolves.toBe(false);
     expect(log).toHaveBeenCalledWith(
-      "Confirmation email failed for booking MH-123:",
+      "confirmation email failed for booking MH-123:",
       "SMTP failure",
     );
   });

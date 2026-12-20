@@ -7,10 +7,10 @@ import {
   isSameMonth,
   monthWeeks,
   shiftMonth,
-  startOfWeek,
   visibleRange,
   weekDays,
 } from '../../../src/dashboard/utils/calendar.ts'
+import { startOfWeek } from '../../../src/shared/utils/date.ts'
 
 // Story MH-12: date helpers of the staff dashboard calendar (weeks start on Monday)
 describe('dashboard calendar helpers', () => {

@@ -1,20 +1,10 @@
-import { shiftDate, toDateString } from "../../shared/utils/date.ts";
+import { parseDate, shiftDate, startOfWeek, toDateString } from "../../shared/utils/date.ts";
 import type { CalendarView } from "../types/occupancy.ts";
 
 // All dates are local "YYYY-MM-DD" strings, like the rest of the client.
 // Weeks start on Monday.
 
 export const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-function parseDate(date: string): Date {
-  const [year, month, day] = date.split("-").map(Number);
-  return new Date(year, month - 1, day);
-}
-
-export function startOfWeek(date: string): string {
-  const weekday = parseDate(date).getDay(); // 0 = Sunday
-  return shiftDate(date, -((weekday + 6) % 7));
-}
 
 export function weekDays(date: string): string[] {
   const monday = startOfWeek(date);

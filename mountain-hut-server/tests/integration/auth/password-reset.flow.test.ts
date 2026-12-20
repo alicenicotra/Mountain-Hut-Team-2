@@ -10,14 +10,11 @@ import {
 import type { Client } from "@libsql/client";
 import argon2 from "argon2";
 import { eq } from "drizzle-orm";
-import {
-  usersTable,
-  passwordResetTokensTable,
-} from "../../../src/db/schema.ts";
+import { usersTable, passwordResetTokensTable } from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
-import { emailSender } from "../../../src/notifications/sender.ts";
+import { emailSender } from "#src/notifications/sender";
 
-vi.mock("../../../src/db/database.ts", async () => {
+vi.mock("#src/db/database", async () => {
   const { createIsolatedTestDatabase } = await import("../../test-database.ts");
   const { db, client, cleanup } = createIsolatedTestDatabase();
   return {
@@ -30,14 +27,14 @@ vi.mock("../../../src/db/database.ts", async () => {
 // Mock email sending
 vi.spyOn(emailSender, "send").mockResolvedValue(undefined);
 
-const { db: testDb } = await import("../../../src/db/database.ts");
+const { db: testDb } = await import("#src/db/database");
 const { __integrationTestClient: client, __integrationTestCleanup: cleanup } =
-  (await import("../../../src/db/database.ts")) as unknown as {
+  (await import("#src/db/database")) as unknown as {
     __integrationTestClient: Client;
     __integrationTestCleanup: () => void;
   };
 
-const { buildApp } = await import("../../../src/server.ts");
+const { buildApp } = await import("#src/server");
 const app = buildApp({ logger: false });
 
 describe("Password Reset Integration Flow", () => {
@@ -186,9 +183,7 @@ describe("Password Reset Integration Flow", () => {
     });
 
     expect(res.statusCode).toBe(400);
-    expect(JSON.parse(res.body).error).toBe(
-      "Invalid or expired reset token.",
-    );
+    expect(JSON.parse(res.body).error).toBe("Invalid or expired reset token.");
   });
 
   it("returns 200 on forgot password even if email does not exist (privacy)", async () => {

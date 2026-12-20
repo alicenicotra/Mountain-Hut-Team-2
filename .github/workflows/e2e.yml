@@ -27,27 +27,6 @@ jobs:
         working-directory: mountain-hut-server
         run: npm ci --ignore-scripts
 
-      - name: Create and seed database
-        working-directory: mountain-hut-server
-        run: |
-          cp .env.template .env
-          npm run db:init
-          npm run db:seed
-
-      - name: Start server in background
-        working-directory: mountain-hut-server
-        run: npm run start:tsx > server.log 2>&1 &
-
-      - name: Wait for server
-        run: |
-          for i in $(seq 1 30); do
-            curl -s -o /dev/null http://127.0.0.1:3000/ && exit 0
-            sleep 2
-          done
-          echo "Server did not start"
-          cat mountain-hut-server/server.log
-          exit 1
-
       # ---- frontend + Playwright ----
       - name: Install client dependencies
         working-directory: mountain-hut-client
@@ -60,6 +39,8 @@ jobs:
       - name: Run E2E tests
         working-directory: mountain-hut-client
         run: npm run test:e2e
+        env:
+          E2E_SHARDS: 2
 
       # ---- debugging help when something fails ----
       - name: Upload Playwright report
@@ -70,6 +51,10 @@ jobs:
           path: mountain-hut-client/playwright-report
           retention-days: 7
 
-      - name: Show server log
+      - name: Upload E2E diagnostics
         if: failure()
-        run: cat mountain-hut-server/server.log
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-test-results
+          path: mountain-hut-client/test-results
+          retention-days: 7

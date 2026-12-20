@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CopyWeekForm from "../../../src/slots/components/CopyWeekForm.tsx";
-import { mondayOf } from "../../../src/slots/utils/week-date.ts";
+import { startOfWeek } from "../../../src/shared/utils/date.ts";
 import { copyWeek } from "../../../src/slots/api/slots-api.ts";
 
 vi.mock("../../../src/slots/api/slots-api.ts", () => ({ copyWeek: vi.fn() }));
@@ -13,9 +13,9 @@ afterEach(() => { vi.clearAllMocks(); });
 
 describe("MH-129 weekly schedule copy", () => {
   it("normalizes an arbitrary selected day to its Monday", () => {
-    expect(mondayOf("2099-01-15")).toBe("2099-01-12");
-    expect(mondayOf("2099-01-18")).toBe("2099-01-12");
-    expect(mondayOf("2099-01-19")).toBe("2099-01-19");
+    expect(startOfWeek("2099-01-15")).toBe("2099-01-12");
+    expect(startOfWeek("2099-01-18")).toBe("2099-01-12");
+    expect(startOfWeek("2099-01-19")).toBe("2099-01-19");
   });
 
   it("submits the MH-125 API contract and navigates to destination", async () => {

@@ -1,6 +1,7 @@
+import { coercedPositiveIdField } from "#src/shared/fields";
 import { z } from "zod";
 import { MENU_TYPES } from "#src/db/schema";
-import { dishSchema } from "#src/menus/dishes/dish-routes";
+import { dishSchema } from "#src/menus/dishes/dish-schema";
 
 export const getMenuQuerySchema = z.object({
   type: z.enum(MENU_TYPES).optional(),
@@ -27,6 +28,6 @@ export const createMenuSchema = z.object({
 export type CreateMenuInput = z.infer<typeof createMenuSchema>;
 
 export const menuParamsSchema = z.object({
-  id: z.coerce.number().int().positive(),
+  id: coercedPositiveIdField,
 });
 export type MenuParams = z.infer<typeof menuParamsSchema>;

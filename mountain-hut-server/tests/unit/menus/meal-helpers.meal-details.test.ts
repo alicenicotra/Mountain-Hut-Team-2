@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { allergensOf, compareDishes } from "../../../src/menus/meals/meal-helpers.ts";
-import type { DishType } from "../../../src/db/schema.ts";
+import { allergensOf, compareDishes } from "#src/menus/meals/meal-helpers";
+import type { DishType } from "#src/db/schema";
 
 const dish = (name: string, course: DishType) => ({ name, course });
 const allergen = (id: number, name: string) => ({ id, name });
@@ -26,7 +26,11 @@ describe("MH-133 meal helpers", () => {
     });
 
     it("orders dishes of the same course by name", () => {
-      const dishes = [dish("Pizzoccheri", "MAIN"), dish("Canederli", "MAIN"), dish("Polenta", "MAIN")];
+      const dishes = [
+        dish("Pizzoccheri", "MAIN"),
+        dish("Canederli", "MAIN"),
+        dish("Polenta", "MAIN"),
+      ];
 
       expect([...dishes].sort(compareDishes).map((d) => d.name)).toEqual([
         "Canederli",

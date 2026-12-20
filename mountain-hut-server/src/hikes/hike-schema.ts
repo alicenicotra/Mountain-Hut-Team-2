@@ -1,3 +1,4 @@
+import { coercedPositiveIdField } from "#src/shared/fields";
 import z from "zod";
 
 import { phoneFormat } from "#src/shared/fields";
@@ -46,7 +47,7 @@ export type StaffHikeQuery = z.infer<typeof staffHikeQuerySchema>;
 
 // MH-22: path parameter of PATCH /hikes/:id/complete
 export const hikeParamsSchema = z.object({
-  id: z.coerce.number().int().positive(),
+  id: coercedPositiveIdField,
 });
 
 export const overdueNotificationSchema = z.object({
@@ -70,4 +71,37 @@ export const overdueNotificationSchema = z.object({
 export const overdueNotificationReadSchema = z.object({
   id: z.number().int(),
   read: z.literal(true),
+});
+
+export const emergencyDetailsSchema = z.object({
+  id: z.number().int(),
+  destination: z.string(),
+  routeDescription: z.string(),
+  intermediatePoints: z.array(z.string()),
+  departureAt: z.string(),
+  expectedReturnAt: z.string(),
+  completedAt: z.string().nullable(),
+  outcome: z.enum(["COMPLETED", "CANCELLED"]).nullable(),
+  emergencyContactPhone: z.string().nullable(),
+  hiker: z.object({
+    name: z.string(),
+    surname: z.string().nullable(),
+    phoneNumber: z.string().nullable(),
+  }),
+  partySize: z.number().int().min(1),
+  partyMembers: z.array(
+    z.object({
+      id: z.number().int(),
+      name: z.string(),
+      surname: z.string().nullable(),
+      phoneNumber: z.string().nullable(),
+    }),
+  ),
+  overdue: z.object({
+    isOverdue: z.boolean(),
+    hoursOverdue: z.number().int().nullable(),
+    alertCount: z.number().int().min(0),
+    latestSequenceNumber: z.number().int().min(1).max(5).nullable(),
+    latestNotifiedAt: z.string().nullable(),
+  }),
 });

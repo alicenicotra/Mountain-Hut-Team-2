@@ -1,3 +1,5 @@
+import { loadMenuDishes } from "./menu-dishes.ts";
+import { AppError } from "#src/shared/errors";
 import { and, eq, inArray, ne, type InferSelectModel } from "drizzle-orm";
 
 import { db } from "#src/db/database";
@@ -9,15 +11,7 @@ import {
 } from "#src/db/schema";
 import type { Dish } from "#src/menus/dishes/dish-repository";
 
-export class MenuError extends Error {
-  readonly statusCode: 400 | 409;
-
-  constructor(statusCode: 400 | 409, message: string) {
-    super(message);
-    this.name = "MenuError";
-    this.statusCode = statusCode;
-  }
-}
+export class MenuError extends AppError<400 | 409> {}
 
 export type Menu = InferSelectModel<typeof menusTable>;
 
@@ -25,13 +19,8 @@ export interface MenuWithDishes extends Menu {
   dishes: Dish[];
 }
 
-// these could be reused across the whole application
-export type DbClient = typeof db;
-export type DbTransaction = Parameters<
-  Parameters<DbClient["transaction"]>[0]
->[0];
-export type DbExecutor = DbClient | DbTransaction;
-// --------------------------------------------------
+import type { DbExecutor } from "#src/db/types";
+export type { DbClient, DbTransaction, DbExecutor } from "#src/db/types";
 
 export class MenuRepository {
   static async getMenus(type?: MenuType): Promise<MenuWithDishes[]> {
@@ -46,14 +35,7 @@ export class MenuRepository {
 
     const menuIds = menus.map((m) => m.id);
 
-    const menuDishRows = await db
-      .select({
-        menuId: menuDishesTable.menuId,
-        dish: dishesTable,
-      })
-      .from(menuDishesTable)
-      .innerJoin(dishesTable, eq(menuDishesTable.dishId, dishesTable.id))
-      .where(inArray(menuDishesTable.menuId, menuIds));
+    const menuDishRows = await loadMenuDishes(menuIds);
 
     const dishesByMenuId = new Map<number, Dish[]>();
     for (const menu of menus) {

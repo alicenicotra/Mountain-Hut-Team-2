@@ -2,7 +2,8 @@
  * Rules from MH-01. The hut is assumed to operate in Italy, so date/time
  * comparisons must not depend on the server machine's timezone.
  */
-export const HUT_TIME_ZONE = "Europe/Rome";
+import { HUT_TIME_ZONE } from "#src/shared/date-time";
+export { HUT_TIME_ZONE } from "#src/shared/date-time";
 export const BOOKING_CUTOFF_MINUTES = 120;
 
 const hutDateTimeFormatter = new Intl.DateTimeFormat("en-GB", {

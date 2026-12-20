@@ -3,6 +3,7 @@ import { createTable } from "../api/slots-api.ts";
 import type { Table } from "../types/slot.ts";
 import Icon from "../../shared/components/Icon.tsx";
 import { inputBase, secondaryButton } from "../../shared/styles.ts";
+import Notice from "../../shared/components/Notice.tsx";
 
 interface AddTableFormProps {
   onCreated: (table: Table) => void;
@@ -84,10 +85,9 @@ export default function AddTableForm({ onCreated }: AddTableFormProps) {
         </button>
       </div>
       {error && (
-        <p className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          <Icon name="warning" className="w-5 h-5" />
+        <Notice>
           <span>Error: {error}</span>
-        </p>
+        </Notice>
       )}
     </form>
   );

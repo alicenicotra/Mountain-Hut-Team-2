@@ -58,7 +58,11 @@ function cleanupTestDirectory(directory: string): void {
   );
   child.on("error", (error) => {
     // A launcher error should not hide the underlying failure on Windows.
-    console.error("Could not schedule test database cleanup:", directory, error);
+    console.error(
+      "Could not schedule test database cleanup:",
+      directory,
+      error,
+    );
   });
   child.unref();
 }

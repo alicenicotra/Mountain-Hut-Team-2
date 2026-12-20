@@ -1,19 +1,13 @@
-import { inArray, sql, type InferSelectModel } from "drizzle-orm";
+import { AllergenRepository } from "#src/menus/allergens/allergen-repository";
+import { AppError } from "#src/shared/errors";
+import { sql, type InferSelectModel } from "drizzle-orm";
 
 import { db } from "#src/db/database";
-import { allergensTable, dishAllergenTable, dishesTable, type DishType } from "#src/db/schema";
+import { dishAllergenTable, dishesTable, type DishType } from "#src/db/schema";
 
 export type Dish = InferSelectModel<typeof dishesTable>;
 
-export class DishError extends Error {
-  readonly statusCode: 400 | 409;
-
-  constructor(statusCode: 400 | 409, message: string) {
-    super(message);
-    this.name = "DishError";
-    this.statusCode = statusCode;
-  }
-}
+export class DishError extends AppError<400 | 409> {}
 
 export interface NewDish {
   name: string;
@@ -37,8 +31,7 @@ export class DishRepository {
       if (existing) throw new DishError(409, "A dish with this name already exists");
 
       if (ids.length > 0) {
-        const allergens = await tx.select({ id: allergensTable.id })
-          .from(allergensTable).where(inArray(allergensTable.id, ids));
+        const allergens = await AllergenRepository.findByIds(ids, tx);
         if (allergens.length !== ids.length) {
           throw new DishError(400, "One or more allergens do not exist");
         }

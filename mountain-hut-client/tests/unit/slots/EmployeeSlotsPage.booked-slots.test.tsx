@@ -1,9 +1,11 @@
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import EmployeeSlotsPage from '../../../src/slots/pages/EmployeeSlotsPage.tsx'
 import { getSlots, getTables } from '../../../src/slots/api/slots-api.ts'
 import { getSlotMenus } from '../../../src/slots/api/slot-menus-api.ts'
-import { todayString } from '../../../src/shared/utils/date.ts'
+import { shiftDate, todayString } from '../../../src/shared/utils/date.ts'
 import type { TimeSlot } from '../../../src/slots/types/slot.ts'
 
 // Only the calls to the backend are replaced: the page and its components are the real ones
@@ -38,6 +40,15 @@ const SLOTS: TimeSlot[] = [
   slot(3, '21:30', '22:30', []), // no tables
 ]
 
+// The page reads ?date= from the URL, so it needs a router
+function renderPage(url = '/employee/slots') {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <EmployeeSlotsPage />
+    </MemoryRouter>,
+  )
+}
+
 // The card of one slot in "Slots of the day"
 async function slotCard(time: string): Promise<HTMLElement> {
   const section = screen.getByRole('heading', { name: 'Slots of the day' }).closest('section')!
@@ -54,13 +65,13 @@ describe('EmployeeSlotsPage: booked slots', () => {
   })
 
   it('loads the slots of today', async () => {
-    render(<EmployeeSlotsPage />)
+    renderPage()
     await slotCard('12:00–14:00')
     expect(getSlots).toHaveBeenCalledWith(TODAY)
   })
 
   it('shows booked and available seats of a partly booked slot', async () => {
-    render(<EmployeeSlotsPage />)
+    renderPage()
     const card = await slotCard('12:00–14:00')
 
     const meter = within(card).getByRole('meter', { name: '4 of 6 seats booked' })
@@ -71,7 +82,7 @@ describe('EmployeeSlotsPage: booked slots', () => {
   })
 
   it('shows the booked seats of every table of the slot', async () => {
-    render(<EmployeeSlotsPage />)
+    renderPage()
     const card = await slotCard('12:00–14:00')
 
     expect(within(card).getByLabelText('T1: 2 of 2 seats booked')).toHaveTextContent('T1 · 2/2')
@@ -79,7 +90,7 @@ describe('EmployeeSlotsPage: booked slots', () => {
   })
 
   it('shows a full slot with no seats available', async () => {
-    render(<EmployeeSlotsPage />)
+    renderPage()
     const card = await slotCard('19:00–21:00')
 
     expect(within(card).getByRole('meter', { name: '6 of 6 seats booked' })).toHaveAttribute('aria-valuenow', '6')
@@ -88,12 +99,59 @@ describe('EmployeeSlotsPage: booked slots', () => {
   })
 
   it('shows an empty bar for a slot without tables', async () => {
-    render(<EmployeeSlotsPage />)
+    renderPage()
     const card = await slotCard('21:30–22:30')
 
     expect(within(card).queryByRole('meter')).not.toBeInTheDocument()
     expect(within(card).getByRole('img', { name: 'No seats' })).toBeInTheDocument()
     expect(within(card).getByText('No seats')).toBeInTheDocument()
     expect(within(card).getByText('0 seats')).toBeInTheDocument()
+  })
+})
+
+// MH-274: the dashboard opens the page on a day, and the keyboard moves between days
+describe('EmployeeSlotsPage: chosen day', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getSlots).mockResolvedValue([])
+    vi.mocked(getTables).mockResolvedValue([])
+    vi.mocked(getSlotMenus).mockResolvedValue([])
+  })
+
+  it('opens on the day given in the URL', async () => {
+    renderPage('/employee/slots?date=2027-03-04')
+
+    expect(screen.getByLabelText('Day')).toHaveValue('2027-03-04')
+    await vi.waitFor(() => expect(getSlots).toHaveBeenCalledWith('2027-03-04'))
+    expect(getSlots).not.toHaveBeenCalledWith(TODAY)
+  })
+
+  it.each(['2027-02-30', 'tomorrow', ''])('opens on today when the date in the URL is %j', (date) => {
+    renderPage(`/employee/slots?date=${date}`)
+
+    expect(screen.getByLabelText('Day')).toHaveValue(TODAY)
+  })
+
+  it('moves to the previous and next day with the arrow keys, and back to today with T', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    expect(screen.getByText(/previous or next day/)).toBeInTheDocument()
+
+    await user.keyboard('{ArrowRight}{ArrowRight}')
+    expect(screen.getByLabelText('Day')).toHaveValue(shiftDate(TODAY, 2))
+    await user.keyboard('{ArrowLeft}')
+    expect(screen.getByLabelText('Day')).toHaveValue(shiftDate(TODAY, 1))
+    await user.keyboard('T')
+    expect(screen.getByLabelText('Day')).toHaveValue(TODAY)
+  })
+
+  it('does not move while typing in a field', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    const from = await screen.findByLabelText('Start')
+    await user.click(from)
+    await user.keyboard('{ArrowRight}t')
+    expect(screen.getByLabelText('Day')).toHaveValue(TODAY)
   })
 })

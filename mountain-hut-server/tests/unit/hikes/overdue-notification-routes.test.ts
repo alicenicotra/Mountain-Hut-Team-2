@@ -13,10 +13,10 @@ import {
   it,
   vi,
 } from "vitest";
-import * as schema from "../../../src/db/schema.ts";
+import * as schema from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
 
-vi.mock("../../../src/db/database.ts", async () => {
+vi.mock("#src/db/database", async () => {
   const { createIsolatedTestDatabase } = await import("../../test-database.ts");
   const { db, client, cleanup } = createIsolatedTestDatabase();
   return { db, __overdueTestClient: client, __overdueTestCleanup: cleanup };
@@ -26,12 +26,12 @@ const {
   db: testDb,
   __overdueTestClient: client,
   __overdueTestCleanup: cleanup,
-} = (await import("../../../src/db/database.ts")) as unknown as {
-  db: typeof import("../../../src/db/database.ts")["db"];
+} = (await import("#src/db/database")) as unknown as {
+  db: (typeof import("#src/db/database"))["db"];
   __overdueTestClient: Client;
   __overdueTestCleanup: () => void;
 };
-import { hikeRoutes } from "../../../src/hikes/hike-routes.ts";
+import { hikeRoutes } from "#src/hikes/hike-routes";
 
 let app: ReturnType<typeof Fastify>;
 
@@ -109,7 +109,8 @@ afterAll(() => {
 describe("MH-204: overdue notifications API", () => {
   it("GET /hikes/overdue-notifications enforces staff-only access (401/403, allows EMPLOYEE and WARDEN)", async () => {
     expect(
-      (await app.inject({ method: "GET", url: "/hikes/overdue-notifications" })).statusCode,
+      (await app.inject({ method: "GET", url: "/hikes/overdue-notifications" }))
+        .statusCode,
     ).toBe(401);
 
     expect(
@@ -230,8 +231,12 @@ describe("MH-204: overdue notifications API", () => {
     });
 
     expect(
-      (await app.inject({ method: "PATCH", url: "/hikes/overdue-notifications/7/read" }))
-        .statusCode,
+      (
+        await app.inject({
+          method: "PATCH",
+          url: "/hikes/overdue-notifications/7/read",
+        })
+      ).statusCode,
     ).toBe(401);
 
     expect(

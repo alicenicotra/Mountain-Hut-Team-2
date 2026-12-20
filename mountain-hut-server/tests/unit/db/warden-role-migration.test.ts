@@ -2,10 +2,10 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Client } from "@libsql/client";
 import { asc } from "drizzle-orm";
 
-import { usersTable } from "../../../src/db/schema.ts";
+import { usersTable } from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
 
-vi.mock("../../../src/db/database.ts", async () => {
+vi.mock("#src/db/database", async () => {
   const { createIsolatedTestDatabase } = await import("../../test-database.ts");
   const { db, client, cleanup } = createIsolatedTestDatabase();
   return { db, __testClient: client, __testCleanup: cleanup };
@@ -15,14 +15,13 @@ const {
   db,
   __testClient: client,
   __testCleanup: cleanup,
-} = (await import("../../../src/db/database.ts")) as unknown as {
-  db: typeof import("../../../src/db/database.ts")["db"];
+} = (await import("#src/db/database")) as unknown as {
+  db: (typeof import("#src/db/database"))["db"];
   __testClient: Client;
   __testCleanup: () => void;
 };
-const { migrateLegacyWardenRoleValues } = await import(
-  "../../../src/db/migrations/migrate-legacy-warden-role.ts"
-);
+const { migrateLegacyWardenRoleValues } =
+  await import("#src/db/migrations/migrate-legacy-warden-role");
 
 beforeEach(async () => {
   await resetTestDatabase(client);
@@ -52,9 +51,7 @@ beforeEach(async () => {
       type: "HIKER",
     },
   ]);
-  await client.execute(
-    "UPDATE users SET type = 'MANAGER' WHERE id = 1",
-  );
+  await client.execute("UPDATE users SET type = 'MANAGER' WHERE id = 1");
 });
 
 afterAll(async () => {

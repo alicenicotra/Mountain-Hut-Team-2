@@ -1,12 +1,12 @@
 import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../../src/booking/services/availability.ts", () => ({
+vi.mock("#src/booking/services/availability", () => ({
   getAvailability: vi.fn(),
 }));
 
-import { getAvailability } from "../../../src/booking/services/availability.ts";
-import { availabilityRoutes } from "../../../src/booking/routes/availability-routes.ts";
+import { getAvailability } from "#src/booking/services/availability";
+import { availabilityRoutes } from "#src/booking/routes/availability-routes";
 
 const mockedGetAvailability = vi.mocked(getAvailability);
 
@@ -42,20 +42,23 @@ describe("availability-routes query behavior", () => {
     }
   });
 
-  it.each(["0", "-1", "1.5", "1001"])("rejects partySize=%s", async (partySize) => {
-    const app = await createApp();
-    try {
-      const response = await app.inject({
-        method: "GET",
-        url: `/availability?date=2026-11-06&partySize=${partySize}`,
-      });
+  it.each(["0", "-1", "1.5", "1001"])(
+    "rejects partySize=%s",
+    async (partySize) => {
+      const app = await createApp();
+      try {
+        const response = await app.inject({
+          method: "GET",
+          url: `/availability?date=2026-11-06&partySize=${partySize}`,
+        });
 
-      expect(response.statusCode).toBe(400);
-      expect(mockedGetAvailability).not.toHaveBeenCalled();
-    } finally {
-      await app.close();
-    }
-  });
+        expect(response.statusCode).toBe(400);
+        expect(mockedGetAvailability).not.toHaveBeenCalled();
+      } finally {
+        await app.close();
+      }
+    },
+  );
 
   it("uses the default party size and returns all date slots", async () => {
     const availability = {
@@ -63,7 +66,9 @@ describe("availability-routes query behavior", () => {
       partySize: 1,
       slots: [{ slotId: 7, from: "12:00", to: "13:00" }],
     };
-    mockedGetAvailability.mockResolvedValue(availability as Awaited<ReturnType<typeof getAvailability>>);
+    mockedGetAvailability.mockResolvedValue(
+      availability as Awaited<ReturnType<typeof getAvailability>>,
+    );
     const app = await createApp();
 
     try {
@@ -89,7 +94,9 @@ describe("availability-routes query behavior", () => {
         { slotId: 8, from: "19:00", to: "20:00" },
       ],
     };
-    mockedGetAvailability.mockResolvedValue(availability as Awaited<ReturnType<typeof getAvailability>>);
+    mockedGetAvailability.mockResolvedValue(
+      availability as Awaited<ReturnType<typeof getAvailability>>,
+    );
     const app = await createApp();
 
     try {

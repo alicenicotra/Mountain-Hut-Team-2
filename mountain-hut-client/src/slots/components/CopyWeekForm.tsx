@@ -1,36 +1,29 @@
 import { useState, type FormEvent } from "react";
 import { copyWeek } from "../api/slots-api.ts";
-import { todayString } from "../../shared/utils/date.ts";
-import { mondayOf } from "../utils/week-date.ts";
+import { todayString, shiftDate, startOfWeek } from "../../shared/utils/date.ts";
 import Icon from "../../shared/components/Icon.tsx";
 import { inputBase, primaryButton } from "../../shared/styles.ts";
+import Notice from "../../shared/components/Notice.tsx";
 
 interface CopyWeekFormProps {
   selectedDate: string;
   onCopied: (targetWeekStart: string, copiedSlots: number, weeks: number) => void;
 }
 
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00.000Z`);
-  if (Number.isNaN(d.getTime())) return "";
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
 export default function CopyWeekForm({ selectedDate, onCopied }: CopyWeekFormProps) {
   const [sourceDate, setSourceDate] = useState(selectedDate);
-  const [targetDate, setTargetDate] = useState(addDays(mondayOf(selectedDate), 7));
+  const [targetDate, setTargetDate] = useState(shiftDate(startOfWeek(selectedDate), 7));
   const [weeks, setWeeks] = useState("1");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const sourceWeekStart = mondayOf(sourceDate);
-  const targetWeekStart = mondayOf(targetDate);
-  const sourceWeekEnd = addDays(sourceWeekStart, 6);
+  const sourceWeekStart = startOfWeek(sourceDate);
+  const targetWeekStart = startOfWeek(targetDate);
+  const sourceWeekEnd = shiftDate(sourceWeekStart, 6);
   const weeksNumber = Number(weeks);
   const validWeeks = weeks.trim() !== "" && Number.isInteger(weeksNumber) &&
     weeksNumber >= 1 && weeksNumber <= 12;
-  const targetEnd = validWeeks ? addDays(targetWeekStart, weeksNumber * 7 - 1) : "";
+  const targetEnd = validWeeks ? shiftDate(targetWeekStart, weeksNumber * 7 - 1) : "";
   const overlaps = !!targetEnd && sourceWeekStart <= targetEnd && targetWeekStart <= sourceWeekEnd;
   const invalid = !sourceWeekStart || !targetWeekStart || !validWeeks ||
     targetWeekStart < todayString() || overlaps;
@@ -97,14 +90,14 @@ export default function CopyWeekForm({ selectedDate, onCopied }: CopyWeekFormPro
         </label>
       </div>
       {targetWeekStart < todayString() && (
-        <p className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          <Icon name="warning" className="w-5 h-5" />
-          The destination week must not start in the past.</p>
+        <Notice tone="warning">
+          The destination week must not start in the past.
+        </Notice>
       )}
       {overlaps && (
-        <p className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          <Icon name="warning" className="w-5 h-5" />
-          Source and destination weeks cannot overlap.</p>
+        <Notice tone="warning">
+          Source and destination weeks cannot overlap.
+        </Notice>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="flex items-start gap-2 text-sm text-stone-500 max-w-xl">
@@ -125,10 +118,9 @@ export default function CopyWeekForm({ selectedDate, onCopied }: CopyWeekFormPro
         </button>
       </div>
       {error && (
-        <p role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          <Icon name="warning" className="w-5 h-5" />
+        <Notice>
           {error}
-        </p>
+        </Notice>
       )}
     </form>
   );

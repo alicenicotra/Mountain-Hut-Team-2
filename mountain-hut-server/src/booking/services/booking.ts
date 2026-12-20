@@ -1,15 +1,13 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
-import { db } from "../../db/database.ts";
+import { AllergenRepository } from "#src/menus/allergens/allergen-repository";
+import { AppError } from "#src/shared/errors";
+import { findBookingUser, findBookingSlot, findActiveBooking, reservationSeatProjection } from "../repositories/booking-repository.ts";
 import {
-  usersTable,
-  timeSlotTable,
-  tablesTable,
-  tableAvailabilityTable,
   reservationsTable,
-  allergensTable,
   reservationAllergensTable,
 } from "../../db/schema.ts";
-import { allocateTables, type FreeTable } from "../rules/allocation.ts";
+import { allocateTables } from "../rules/allocation.ts";
+import { findWaitingListRequest, loadWaitingListFreeTables } from "../../waiting-list/waiting-list-capacity.ts";
+import { withOfferTransaction } from "../../waiting-list/offer-engine.ts";
 import { hutSlotStartMs, isSlotBookable } from "../rules/booking-rules.ts";
 
 export interface CreateBookingInput {
@@ -23,27 +21,15 @@ export interface CreateBookingInput {
   allergenIds?: number[];
 }
 
-export class BookingError extends Error {
-  readonly statusCode: 400 | 403 | 404 | 409;
-
-  constructor(statusCode: 400 | 403 | 404 | 409, message: string) {
-    super(message);
-    this.name = "BookingError";
-    this.statusCode = statusCode;
-  }
-}
+export class BookingError extends AppError<400 | 403 | 404 | 409> {}
 
 export async function createBooking(input: CreateBookingInput) {
   const { userId, slotId, partySize, allowStaffLateBooking = false } = input;
 
   // Ensure the read/check/write sequence is contained in one transaction.
-  return db.transaction(
-    async (tx) => {
-      const [user] = await tx
-        .select()
-        .from(usersTable)
-        .where(eq(usersTable.id, userId))
-        .limit(1);
+  return withOfferTransaction(
+    async (tx, reconcile) => {
+      const user = await findBookingUser(tx, userId);
       if (!user) throw new BookingError(404, "User not found");
 
       const allowedTypes = ["HIKER", "TEMPORARY", "THROWAWAY"];
@@ -51,11 +37,7 @@ export async function createBooking(input: CreateBookingInput) {
         throw new BookingError(403, `${user.type}s can't book tables.`);
       }
 
-      const [slot] = await tx
-        .select()
-        .from(timeSlotTable)
-        .where(eq(timeSlotTable.id, slotId))
-        .limit(1);
+      const slot = await findBookingSlot(tx, slotId);
       if (!slot) throw new BookingError(404, "Time slot not found");
 
       // MH-01: hikers retain the two-hour cutoff; authenticated staff can book
@@ -72,17 +54,7 @@ export async function createBooking(input: CreateBookingInput) {
       }
 
       // MH-01: one active booking per hiker for each slot on a given date.
-      const [existingBooking] = await tx
-        .select({ id: reservationsTable.id })
-        .from(reservationsTable)
-        .where(
-          and(
-            eq(reservationsTable.userId, userId),
-            eq(reservationsTable.slotId, slotId),
-            ne(reservationsTable.status, "CANCELED"),
-          ),
-        )
-        .limit(1);
+      const existingBooking = await findActiveBooking(tx, userId, slotId);
       if (existingBooking) {
         throw new BookingError(
           409,
@@ -95,61 +67,27 @@ export async function createBooking(input: CreateBookingInput) {
       let matchingAllergens: Array<{ id: number; name: string }> = [];
 
       if (uniqueAllergenIds.length > 0) {
-        matchingAllergens = await tx
-          .select({
-            id: allergensTable.id,
-            name: allergensTable.name,
-          })
-          .from(allergensTable)
-          .where(inArray(allergensTable.id, uniqueAllergenIds));
+        matchingAllergens = await AllergenRepository.findByIds(uniqueAllergenIds, tx);
 
         if (matchingAllergens.length !== uniqueAllergenIds.length) {
           throw new BookingError(400, "One or more allergen IDs are invalid");
         }
       }
 
-      const configuredTables = await tx
-        .select({
-          tableId: tablesTable.id,
-          code: tablesTable.code,
-          seats: tablesTable.seats,
-        })
-        .from(tableAvailabilityTable)
-        .innerJoin(
-          tablesTable,
-          eq(tableAvailabilityTable.tableId, tablesTable.id),
-        )
-        .where(eq(tableAvailabilityTable.slotId, slotId));
-
-      const reservations = await tx
-        .select({
-          tableId: reservationsTable.tableId,
-          partySize: reservationsTable.partySize,
-        })
-        .from(reservationsTable)
-        .where(
-          and(
-            eq(reservationsTable.slotId, slotId),
-            ne(reservationsTable.status, "CANCELED"),
-          ),
-        );
-
-      const occupied = new Map<number, number>();
-      for (const reservation of reservations) {
-        occupied.set(
-          reservation.tableId,
-          (occupied.get(reservation.tableId) ?? 0) + reservation.partySize,
-        );
+      const now = new Date();
+      await reconcile(slotId, now);
+      const waitingRequest = await findWaitingListRequest(tx, userId, slotId);
+      if (waitingRequest) {
+        const message = waitingRequest.status === "OFFERED"
+          ? (allowStaffLateBooking
+            ? "This hiker already has a pending waiting list offer for this time slot"
+            : "You already have a waiting list offer for this time slot. Accept it in My bookings")
+          : (allowStaffLateBooking
+            ? "This hiker already has a waiting list request for this time slot"
+            : "You already have a waiting list request for this time slot");
+        throw new BookingError(409, message);
       }
-
-      const freeTables: FreeTable[] = configuredTables.map((table) => ({
-        tableId: table.tableId,
-        code: table.code,
-        freeSeats: Math.max(
-          0,
-          table.seats - (occupied.get(table.tableId) ?? 0),
-        ),
-      }));
+      const freeTables = await loadWaitingListFreeTables(tx, slotId, now);
 
       const allocation = allocateTables(freeTables, partySize);
       if (!allocation) {
@@ -175,11 +113,7 @@ export async function createBooking(input: CreateBookingInput) {
             description,
           })),
         )
-        .returning({
-          id: reservationsTable.id,
-          tableId: reservationsTable.tableId,
-          seats: reservationsTable.partySize,
-        });
+        .returning(reservationSeatProjection);
 
       if (uniqueAllergenIds.length > 0) {
         const allergenRows = created.flatMap((reservation) =>
@@ -209,6 +143,5 @@ export async function createBooking(input: CreateBookingInput) {
         })),
       };
     },
-    { behavior: "immediate" },
   );
 }

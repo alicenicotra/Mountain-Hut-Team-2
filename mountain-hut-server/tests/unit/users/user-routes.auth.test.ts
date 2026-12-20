@@ -6,10 +6,10 @@ import {
   validatorCompiler,
 } from "fastify-type-provider-zod";
 
-import { userRoutes } from "../../../src/users/user-routes.ts";
-import { UserRepository } from "../../../src/users/user-repository.ts";
+import { userRoutes } from "#src/users/user-routes";
+import { UserRepository } from "#src/users/user-repository";
 
-vi.mock("../../../src/users/user-repository.ts", () => ({
+vi.mock("#src/users/user-repository", () => ({
   UserRepository: {
     getUsersByName: vi.fn(),
     getUserByEmail: vi.fn(),

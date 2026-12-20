@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { Client } from "@libsql/client";
 import { asc, eq } from "drizzle-orm";
 
@@ -7,42 +15,46 @@ import {
   overdueNotificationsTable,
   scheduledNotificationsTable,
   usersTable,
-} from "../../../src/db/schema.ts";
-import { buildOverdueNotificationJobs } from "../../../src/hikes/overdue-notifications.ts";
+} from "#src/db/schema";
+import { buildOverdueNotificationJobs } from "#src/hikes/overdue-notifications";
 import { resetTestDatabase } from "../../test-database.ts";
 
-vi.mock("../../../src/db/database.ts", async () => {
+vi.mock("#src/db/database", async () => {
   const { createIsolatedTestDatabase } = await import("../../test-database.ts");
   const { db, client, cleanup } = createIsolatedTestDatabase();
   return { db, __testClient: client, __testCleanup: cleanup };
 });
 
 // The email itself has its own tests (MH-203)
-vi.mock("../../../src/notifications/overdue-hike-email.ts", () => ({
+vi.mock("#src/notifications/overdue-hike-email", () => ({
   sendOverdueHikeEmail: vi.fn(),
 }));
 
-const { db, __testClient: client, __testCleanup: cleanup } =
-  (await import("../../../src/db/database.ts")) as unknown as {
-    db: typeof import("../../../src/db/database.ts")["db"];
-    __testClient: Client;
-    __testCleanup: () => void;
-  };
-const { sendOverdueHikeEmail } = await import(
-  "../../../src/notifications/overdue-hike-email.ts"
-);
+const {
+  db,
+  __testClient: client,
+  __testCleanup: cleanup,
+} = (await import("#src/db/database")) as unknown as {
+  db: (typeof import("#src/db/database"))["db"];
+  __testClient: Client;
+  __testCleanup: () => void;
+};
+const { sendOverdueHikeEmail } =
+  await import("#src/notifications/overdue-hike-email");
 const { CHECK_INTERVAL_MS, RETRY_DELAY_MS, createOverdueScheduler } =
-  await import("../../../src/hikes/overdue-scheduler.ts");
+  await import("#src/hikes/overdue-scheduler");
 
 // Every hike of these tests is expected back at 16:00 UTC
 const RETURN = "2030-06-15T16:00:00.000Z";
 const at = (time: string) => new Date(`2030-06-15T${time}:00.000Z`);
 
-const sendEmail = vi.fn<(hikeId: number, sequenceNumber: number) => Promise<void>>();
+const sendEmail =
+  vi.fn<(hikeId: number, sequenceNumber: number) => Promise<void>>();
 const log = { info: vi.fn(), error: vi.fn() };
 let clock: Date;
 
-const newScheduler = () => createOverdueScheduler({ log, sendEmail, now: () => clock });
+const newScheduler = () =>
+  createOverdueScheduler({ log, sendEmail, now: () => clock });
 let scheduler: ReturnType<typeof newScheduler>;
 
 async function addHike(id: number, completedAt: string | null = null) {
@@ -185,7 +197,10 @@ describe("MH-202 when the alerts are sent", () => {
     clock = at("18:00");
     await scheduler.runOnce();
 
-    expect(sendEmail.mock.calls).toEqual([[10, 1], [11, 1]]);
+    expect(sendEmail.mock.calls).toEqual([
+      [10, 1],
+      [11, 1],
+    ]);
   });
 
   it("uses the email of MH-203 and the real time by default", async () => {
@@ -254,7 +269,12 @@ describe("MH-202 after the server was down (course issue #52)", () => {
     await scheduler.runOnce();
 
     expect(sendEmail).toHaveBeenCalledExactlyOnceWith(10, 3);
-    expect(await statuses(10)).toEqual(["CANCELLED", "CANCELLED", "SENT", ...pending(2)]);
+    expect(await statuses(10)).toEqual([
+      "CANCELLED",
+      "CANCELLED",
+      "SENT",
+      ...pending(2),
+    ]);
 
     // and goes on with the next one at its time
     clock = at("21:00");
@@ -334,7 +354,9 @@ describe("MH-202 in-app pop-ups", () => {
     await scheduler.runOnce();
 
     expect(sendEmail).toHaveBeenCalledTimes(2);
-    expect(await popups()).toEqual([{ ...popup(10, 1, at("18:00")), read: true }]);
+    expect(await popups()).toEqual([
+      { ...popup(10, 1, at("18:00")), read: true },
+    ]);
     expect(await statuses(10)).toEqual(["SENT", ...pending(4)]);
   });
 
@@ -389,7 +411,10 @@ describe("MH-202 when the email fails", () => {
 
     clock = new Date(at("18:00").getTime() + RETRY_DELAY_MS);
     await scheduler.runOnce();
-    expect(sendEmail.mock.calls).toEqual([[10, 1], [10, 1]]);
+    expect(sendEmail.mock.calls).toEqual([
+      [10, 1],
+      [10, 1],
+    ]);
     expect(await statuses(10)).toEqual(["SENT", ...pending(4)]);
   });
 
@@ -402,7 +427,10 @@ describe("MH-202 when the email fails", () => {
     clock = at("19:00");
     await scheduler.runOnce();
 
-    expect(sendEmail.mock.calls).toEqual([[10, 1], [10, 2]]);
+    expect(sendEmail.mock.calls).toEqual([
+      [10, 1],
+      [10, 2],
+    ]);
     expect(await statuses(10)).toEqual(["CANCELLED", "SENT", ...pending(3)]);
   });
 
@@ -428,7 +456,10 @@ describe("MH-202 when the email fails", () => {
     clock = at("18:00");
     await scheduler.runOnce();
 
-    expect(sendEmail.mock.calls).toEqual([[10, 1], [11, 1]]);
+    expect(sendEmail.mock.calls).toEqual([
+      [10, 1],
+      [11, 1],
+    ]);
     expect(await statuses(10)).toEqual(pending(5));
     expect(await statuses(11)).toEqual(["SENT", ...pending(4)]);
     expect(log.error).toHaveBeenCalledWith(

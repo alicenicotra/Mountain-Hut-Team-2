@@ -1,11 +1,12 @@
+import { loadMenuDishes } from "../menu-dishes.ts";
+import { appendToGroup } from "#src/shared/collections";
+import type { Allergen } from "#src/menus/allergens/allergen-schema";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 
 import { db } from "#src/db/database";
 import {
   allergensTable,
   dishAllergenTable,
-  dishesTable,
-  menuDishesTable,
   menusTable,
   timeSlotMenuTable,
   timeSlotTable,
@@ -14,10 +15,7 @@ import {
 } from "#src/db/schema";
 import { allergensOf, compareDishes } from "#src/menus/meals/meal-helpers";
 
-export interface MealAllergen {
-  id: number;
-  name: string;
-}
+export type MealAllergen = Allergen;
 
 export interface MealDish {
   id: number;
@@ -67,14 +65,7 @@ export class MealRepository {
       .orderBy(asc(menusTable.name));
 
     const menuIds = [...new Set(slotMenus.map((row) => row.menu.id))];
-    const menuDishes =
-      menuIds.length === 0
-        ? []
-        : await db
-            .select({ menuId: menuDishesTable.menuId, dish: dishesTable })
-            .from(menuDishesTable)
-            .innerJoin(dishesTable, eq(menuDishesTable.dishId, dishesTable.id))
-            .where(inArray(menuDishesTable.menuId, menuIds));
+    const menuDishes = await loadMenuDishes(menuIds);
 
     const dishIds = [...new Set(menuDishes.map((row) => row.dish.id))];
     const dishAllergens =
@@ -89,36 +80,30 @@ export class MealRepository {
 
     const allergensByDish = new Map<number, MealAllergen[]>();
     for (const { dishId, allergen } of dishAllergens) {
-      const list = allergensByDish.get(dishId) ?? [];
-      list.push({ id: allergen.id, name: allergen.name });
-      allergensByDish.set(dishId, list);
+      appendToGroup(allergensByDish, dishId, { id: allergen.id, name: allergen.name });
     }
 
     const dishesByMenu = new Map<number, MealDish[]>();
     for (const { menuId, dish } of menuDishes) {
-      const list = dishesByMenu.get(menuId) ?? [];
-      list.push({
+      appendToGroup(dishesByMenu, menuId, {
         id: dish.id,
         name: dish.name,
         description: dish.description,
         course: dish.course,
         allergens: allergensByDish.get(dish.id) ?? [],
       });
-      dishesByMenu.set(menuId, list);
     }
 
     const menusBySlot = new Map<number, MealMenu[]>();
     for (const { slotId, menu } of slotMenus) {
       const dishes = [...(dishesByMenu.get(menu.id) ?? [])].sort(compareDishes);
-      const list = menusBySlot.get(slotId) ?? [];
-      list.push({
+      appendToGroup(menusBySlot, slotId, {
         id: menu.id,
         name: menu.name,
         type: menu.type,
         allergens: allergensOf(dishes),
         dishes,
       });
-      menusBySlot.set(slotId, list);
     }
 
     return slots.map((slot) => ({

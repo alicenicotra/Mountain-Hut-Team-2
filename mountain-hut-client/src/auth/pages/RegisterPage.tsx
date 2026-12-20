@@ -7,9 +7,8 @@ import { useAuth } from "../hooks/useAuth.ts";
 import AuthShell from "../../shared/components/AuthShell.tsx";
 import AuthField from "../components/AuthField.tsx";
 import Icon from "../../shared/components/Icon.tsx";
-
-const primaryButton =
-  "w-full inline-flex items-center justify-center gap-2 px-7 py-3 text-base font-semibold text-white bg-green-600 hover:bg-green-500 active:bg-green-700 rounded-xl shadow-lg transition-all hover:shadow-xl active:scale-[0.99] disabled:opacity-50 cursor-pointer";
+import Notice from "../../shared/components/Notice.tsx";
+import { onDarkLink, largePrimaryButton } from "../../shared/styles.ts";
 
 const MIN_PASSWORD_LENGTH = 8; // TODO: align with registerSchema in auth.schema.ts
 
@@ -136,7 +135,7 @@ export default function RegisterPage() {
           Already have an account?{" "}
           <Link
             to="/login"
-            className="font-semibold text-white underline hover:text-green-200"
+            className={onDarkLink}
           >
             Log in
           </Link>
@@ -229,16 +228,12 @@ export default function RegisterPage() {
         </div>
 
         {state.error && (
-          <div
-            role="alert"
-            className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
-          >
-            <Icon name="warning" className="w-5 h-5" />
+          <Notice>
             {state.error}
-          </div>
+          </Notice>
         )}
 
-        <button type="submit" disabled={isPending} className={primaryButton}>
+        <button type="submit" disabled={isPending} className={largePrimaryButton}>
           <Icon name="check" className="w-5 h-5" />
           {isPending ? "Creating account…" : "Create account"}
         </button>

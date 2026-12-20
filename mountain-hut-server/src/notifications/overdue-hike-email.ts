@@ -1,3 +1,7 @@
+function loadDeliveries(notificationId: number) {
+  return db.select().from(scheduledNotificationDeliveriesTable)
+    .where(eq(scheduledNotificationDeliveriesTable.scheduledNotificationId, notificationId));
+}
 import { and, eq } from "drizzle-orm";
 
 import { db } from "../db/database.ts";
@@ -141,15 +145,7 @@ export async function sendOverdueHikeEmail(
     );
   }
 
-  let deliveries = await db
-    .select()
-    .from(scheduledNotificationDeliveriesTable)
-    .where(
-      eq(
-        scheduledNotificationDeliveriesTable.scheduledNotificationId,
-        scheduledNotification.id,
-      ),
-    );
+  let deliveries = await loadDeliveries(scheduledNotification.id);
 
   if (deliveries.length === 0) {
     const recipients = await UserRepository.getWardenEmailAddresses();
@@ -167,15 +163,7 @@ export async function sendOverdueHikeEmail(
       )
       .onConflictDoNothing();
 
-    deliveries = await db
-      .select()
-      .from(scheduledNotificationDeliveriesTable)
-      .where(
-        eq(
-          scheduledNotificationDeliveriesTable.scheduledNotificationId,
-          scheduledNotification.id,
-        ),
-      );
+    deliveries = await loadDeliveries(scheduledNotification.id);
   }
 
   if (deliveries.length === 0) {

@@ -13,23 +13,11 @@ import {
   type ChangeBookingRequest,
   type MyBooking,
 } from "../types/booking.ts";
+import Notice from "../../shared/components/Notice.tsx";
+import { isEvening, parseDate, toDateString } from "../../shared/utils/date.ts";
 
 const sectionLabel =
   "mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-green-700";
-
-// Decorative only: afternoon slots and later get a moon, earlier ones a sun
-const isEvening = (from: string) => Number(from.slice(0, 2)) >= 16;
-
-function toDateString(d: Date): string {
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${mm}-${dd}`;
-}
-
-function fromDateString(s: string): Date {
-  const [y, m, d] = s.split("-").map(Number);
-  return new Date(y, m - 1, d);
-}
 
 function changeErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
@@ -198,10 +186,10 @@ export default function ChangeBookingPanel({
           <div className="booking-calendar flex justify-center rounded-2xl border border-stone-200 bg-white p-3">
             <DayPicker
               mode="single"
-              selected={fromDateString(date)}
+              selected={parseDate(date)}
               onSelect={handleDateChange}
               disabled={{ before: new Date() }}
-              defaultMonth={fromDateString(booking.date)}
+              defaultMonth={parseDate(booking.date)}
               weekStartsOn={1}
             />
           </div>
@@ -314,13 +302,9 @@ export default function ChangeBookingPanel({
       </div>
 
       {error && (
-        <div
-          role="alert"
-          className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
-        >
-          <Icon name="warning" className="w-5 h-5" />
+        <Notice>
           {error}
-        </div>
+        </Notice>
       )}
 
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">

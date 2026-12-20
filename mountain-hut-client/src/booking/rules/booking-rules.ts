@@ -1,4 +1,4 @@
-import type { MyBooking } from "../types/booking.ts";
+import { BOOKING_DEADLINE_MS, type MyBooking } from "../types/booking.ts";
 
 export const CHANGE_WINDOW_MS = 48 * 60 * 60 * 1000;
 
@@ -69,7 +69,7 @@ export function createdAtMs(createdAt: string): number {
 
 // Use the hut's local timezone, regardless of the browser location.
 export function slotStartMs(date: string, from: string): number {
-  try { return hutSlotStartMs(date, from); } catch { return NaN; }
+  try { return hutSlotStartMs(date, from); } catch { return Number.NaN; }
 }
 
 export function isSlotChangeAllowed(date: string, from: string, now = Date.now()): boolean {
@@ -77,7 +77,12 @@ export function isSlotChangeAllowed(date: string, from: string, now = Date.now()
 }
 
 export function isPast(b: MyBooking, now = Date.now()): boolean {
-  return slotStartMs(b.date, b.from) <= now;
+  return slotHasStarted(b.date, b.from, now);
+}
+
+// True once the slot has started at the hut, wherever the browser is. UX hint only, the backend decides
+export function slotHasStarted(date: string, from: string, now = Date.now()): boolean {
+  return slotStartMs(date, from) <= now;
 }
 
 export type ChangeBlockReason = "window-expired" | "not-placed" | null;
@@ -87,4 +92,8 @@ export function changeBlockReason(b: MyBooking, now = Date.now()): ChangeBlockRe
   if (b.status !== "PLACED") return "not-placed";
   if (!isSlotChangeAllowed(b.date, b.from, now)) return "window-expired";
   return null;
+}
+// MH-274: online bookings close 2 hours before the slot starts. UX hint only: the backend enforces it
+export function isBookingClosed(date: string, from: string, now = Date.now()): boolean {
+  return !(slotStartMs(date, from) - now >= BOOKING_DEADLINE_MS);
 }

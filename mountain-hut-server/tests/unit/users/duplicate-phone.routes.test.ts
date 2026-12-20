@@ -1,8 +1,11 @@
 import Fastify, { type FastifyRequest } from "fastify";
-import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
+import {
+  serializerCompiler,
+  validatorCompiler,
+} from "fastify-type-provider-zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../../src/users/user-repository.ts", () => ({
+vi.mock("#src/users/user-repository", () => ({
   UserRepository: {
     getUserByEmail: vi.fn(),
     getUserByPhoneNumber: vi.fn(),
@@ -13,9 +16,9 @@ vi.mock("../../../src/users/user-repository.ts", () => ({
   },
 }));
 
-import { UserRepository } from "../../../src/users/user-repository.ts";
-import { authRoutes } from "../../../src/auth/auth-routes.ts";
-import { userRoutes } from "../../../src/users/user-routes.ts";
+import { UserRepository } from "#src/users/user-repository";
+import { authRoutes } from "#src/auth/auth-routes";
+import { userRoutes } from "#src/users/user-routes";
 
 const existingHiker = {
   id: 1,
@@ -60,7 +63,9 @@ afterEach(async () => {
 describe("MH-183 register", () => {
   it("stores the email in lowercase and the phone without spaces", async () => {
     vi.mocked(UserRepository.getUserByEmail).mockResolvedValue(null as never);
-    vi.mocked(UserRepository.getUserByPhoneNumber).mockResolvedValue(null as never);
+    vi.mocked(UserRepository.getUserByPhoneNumber).mockResolvedValue(
+      null as never,
+    );
     vi.mocked(UserRepository.saveUser).mockResolvedValue({
       ...existingHiker,
       id: 2,
@@ -68,18 +73,29 @@ describe("MH-183 register", () => {
       phoneNumber: "+393339998888",
     } as never);
 
-    const response = await app.inject({ method: "POST", url: "/register", payload: newHiker });
+    const response = await app.inject({
+      method: "POST",
+      url: "/register",
+      payload: newHiker,
+    });
 
     expect(response.statusCode).toBe(201);
-    expect(UserRepository.getUserByEmail).toHaveBeenCalledWith("new.hiker@example.com");
+    expect(UserRepository.getUserByEmail).toHaveBeenCalledWith(
+      "new.hiker@example.com",
+    );
     expect(UserRepository.saveUser).toHaveBeenCalledWith(
-      expect.objectContaining({ email: "new.hiker@example.com", phoneNumber: "+393339998888" }),
+      expect.objectContaining({
+        email: "new.hiker@example.com",
+        phoneNumber: "+393339998888",
+      }),
     );
   });
 
   it("rejects a phone number that is already registered", async () => {
     vi.mocked(UserRepository.getUserByEmail).mockResolvedValue(null as never);
-    vi.mocked(UserRepository.getUserByPhoneNumber).mockResolvedValue(existingHiker as never);
+    vi.mocked(UserRepository.getUserByPhoneNumber).mockResolvedValue(
+      existingHiker as never,
+    );
 
     const response = await app.inject({
       method: "POST",
@@ -88,7 +104,9 @@ describe("MH-183 register", () => {
     });
 
     expect(response.statusCode).toBe(409);
-    expect(response.json()).toEqual({ error: "An account with this phone number already exists" });
+    expect(response.json()).toEqual({
+      error: "An account with this phone number already exists",
+    });
     expect(UserRepository.saveUser).not.toHaveBeenCalled();
   });
 
@@ -106,20 +124,31 @@ describe("MH-183 register", () => {
 
 describe("MH-183 staff creating accounts", () => {
   it.each([
-    { type: "TEMPORARY", name: "Anna", surname: "Bianchi", email: "anna@example.com", phoneNumber: "+39 333 123 4567" },
+    {
+      type: "TEMPORARY",
+      name: "Anna",
+      surname: "Bianchi",
+      email: "anna@example.com",
+      phoneNumber: "+39 333 123 4567",
+    },
     { type: "THROWAWAY", name: "Anna", phoneNumber: "+39 333 123 4567" },
-  ])("rejects a $type account with a phone number already registered", async (body) => {
-    vi.mocked(UserRepository.getUserByEmail).mockResolvedValue(null as never);
-    vi.mocked(UserRepository.getUserByPhoneNumber).mockResolvedValue(existingHiker as never);
+  ])(
+    "rejects a $type account with a phone number already registered",
+    async (body) => {
+      vi.mocked(UserRepository.getUserByEmail).mockResolvedValue(null as never);
+      vi.mocked(UserRepository.getUserByPhoneNumber).mockResolvedValue(
+        existingHiker as never,
+      );
 
-    const response = await app.inject({
-      method: "POST",
-      url: "/users",
-      headers: { "x-test-role": "EMPLOYEE" },
-      payload: body,
-    });
+      const response = await app.inject({
+        method: "POST",
+        url: "/users",
+        headers: { "x-test-role": "EMPLOYEE" },
+        payload: body,
+      });
 
-    expect(response.statusCode).toBe(409);
-    expect(UserRepository.saveUser).not.toHaveBeenCalled();
-  });
+      expect(response.statusCode).toBe(409);
+      expect(UserRepository.saveUser).not.toHaveBeenCalled();
+    },
+  );
 });

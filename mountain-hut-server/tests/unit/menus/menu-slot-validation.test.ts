@@ -13,18 +13,18 @@ import {
   it,
   vi,
 } from "vitest";
-import * as schema from "../../../src/db/schema.ts";
+import * as schema from "#src/db/schema";
 
-vi.mock("../../../src/db/database.ts", async () => {
+vi.mock("#src/db/database", async () => {
   const { drizzle } = await import("drizzle-orm/libsql");
   return { db: drizzle(":memory:") };
 });
 
-import { db as testDb } from "../../../src/db/database.ts";
-import { dishRoutes } from "../../../src/menus/dishes/dish-routes.ts";
-import { menuRoutes } from "../../../src/menus/menu-routes.ts";
-import { MenuRepository } from "../../../src/menus/menu-repository.ts";
-import { slotRoutes } from "../../../src/slots/slot-routes.ts";
+import { db as testDb } from "#src/db/database";
+import { dishRoutes } from "#src/menus/dishes/dish-routes";
+import { menuRoutes } from "#src/menus/menu-routes";
+import { MenuRepository } from "#src/menus/menu-repository";
+import { slotRoutes } from "#src/slots/slot-routes";
 
 let app: ReturnType<typeof Fastify>;
 
@@ -148,7 +148,11 @@ describe("MH-182: menu and slot validation fixes", () => {
     const res = await app.inject({
       method: "POST",
       url: "/menus",
-      payload: { name: "Duplicate Dish Menu", type: "TEMPLATE", dishes: [1, 1] },
+      payload: {
+        name: "Duplicate Dish Menu",
+        type: "TEMPLATE",
+        dishes: [1, 1],
+      },
     });
     expect(res.statusCode).toBe(400);
     assertNoSqlText(res.json());

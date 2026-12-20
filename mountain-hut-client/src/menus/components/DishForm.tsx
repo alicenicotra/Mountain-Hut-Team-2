@@ -4,6 +4,7 @@ import type { Allergen } from "../../booking/types/booking.ts";
 import { DISH_COURSES, type CreateDishRequest, type Dish, type DishCourse } from "../types/menu.ts";
 import Icon from "../../shared/components/Icon.tsx";
 import { inputBase, primaryButton } from "../../shared/styles.ts";
+import Notice from "../../shared/components/Notice.tsx";
 
 interface DishFormProps {
   onCreate: (dish: CreateDishRequest) => Promise<Dish>;
@@ -114,10 +115,9 @@ export default function DishForm({ onCreate, onClose }: DishFormProps) {
           </button>
         </div>
         {error && (
-          <p role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
-            <Icon name="warning" className="w-5 h-5" />
+          <Notice>
             {error}
-          </p>
+          </Notice>
         )}
       </form>
     </section>

@@ -18,6 +18,7 @@ async function main() {
   console.log("Seeding database...");
 
   // Children first, otherwise the foreign keys block the deletes
+  await db.delete(schema.waitingListTable);
   await db.delete(schema.timeSlotMenuTable);
   await db.delete(schema.menuDishesTable);
   await db.delete(schema.dishAllergenTable);
@@ -421,7 +422,10 @@ async function main() {
     (user) => user.email === "giulia.verdi@example.com",
   )!;
   const twoHoursMs = 2 * 60 * 60 * 1000;
-  const expectedReturnTimestamp = Date.now() - twoHoursMs + 60 * 1000;
+  // In E2E the first alert is already due when the real scheduler starts.
+  // Normal demo seeds keep the original one-minute delay.
+  const e2e = process.argv.includes("--e2e");
+  const expectedReturnTimestamp = Date.now() - twoHoursMs + (e2e ? -1000 : 60 * 1000);
   const expectedReturnAt = new Date(expectedReturnTimestamp).toISOString();
   const departureAt = new Date(
     expectedReturnTimestamp - twoHoursMs,
@@ -459,7 +463,7 @@ async function main() {
     ),
   );
   console.log(
-    `Successfully inserted ${insertedHikes.length} overdue hikes; the first alerts are due in about 1 minute.`,
+    `Successfully inserted ${insertedHikes.length} overdue hikes; the first alerts are ${e2e ? "due immediately" : "due in about 1 minute"}.`,
   );
 }
 

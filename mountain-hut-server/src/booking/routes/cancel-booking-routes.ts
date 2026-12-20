@@ -1,13 +1,26 @@
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+
+import { SmtpEmailSender, type EmailSender } from "#src/notifications/sender";
+import { sendRouteError } from "#src/shared/errors";
+import { requireRole } from "#src/shared/hooks/require-role";
+import { sendReservationChangeEmail } from "#src/notifications/reservation-change-notification";
+
 import { BookingError } from "../services/booking.ts";
-import { cancelBookingWithDetails } from "../services/cancel-booking.ts";
-import { hutSlotStartMs } from "../rules/booking-rules.ts";
 import {
-  formatBookingRequirements,
-  sendBookingCancellation,
+  cancelBookingByWardenWithDetails,
+  cancelBookingWithDetails,
+} from "../services/cancel-booking.ts";
+import {
+  bookingEmailDetails,
+  sendBookingNotification,
 } from "../services/booking-notification.ts";
-import { SmtpEmailSender, type EmailSender } from "../../notifications/sender.ts";
-import { requireHiker } from "#src/shared/hooks/require-role";
+
+const cancelReasonSchema = z
+  .object({
+    reason: z.string().max(500).optional(),
+  })
+  .strict();
 
 export async function cancelBookingRoutes(
   app: FastifyInstance,
@@ -17,12 +30,14 @@ export async function cancelBookingRoutes(
   app.delete(
     "/bookings/:bookingId",
     {
-      preHandler: requireHiker,
+      preHandler: requireRole(["HIKER", "WARDEN"]),
       schema: {
         tags: ["Bookings"],
         summary: "Cancel a booking",
-        description: `Roles: \`HIKER\`. Cancels a placed booking at any time. All table
-reservations for this booking are set to \`CANCELED\`, releasing the seats.`,
+        description: `Roles: \`HIKER\`, \`WARDEN\`. Hikers may cancel only their own
+bookings at any time. Wardens may cancel any placed booking before its slot
+starts. Canceled table reservations release their seats. Wardens may provide an
+optional cancellation reason of up to 500 characters; the hiker is notified.`,
         operationId: "cancelBooking",
         // params: bookingParamSchema,
         // response: {
@@ -52,6 +67,32 @@ reservations for this booking are set to \`CANCELED\`, releasing the seats.`,
       }
 
       try {
+        if (request.user!.type === "WARDEN") {
+          const parsedBody = cancelReasonSchema.safeParse(request.body ?? {});
+          if (!parsedBody.success) {
+            return reply.status(400).send({
+              error: "Invalid request body",
+              details: parsedBody.error.issues,
+            });
+          }
+
+          const { booking, notificationEmail } = await cancelBookingByWardenWithDetails({
+            bookingId,
+            wardenId: request.user!.id,
+            reason: parsedBody.data.reason,
+          });
+          await sendReservationChangeEmail(
+            notificationEmail,
+            {
+              log: {
+                error: (err, message) =>
+                  request.log.error({ err, bookingId }, message),
+              },
+            },
+          );
+          return reply.status(200).send(booking);
+        }
+
         const {
           cancellation: result,
           slot,
@@ -64,24 +105,28 @@ reservations for this booking are set to \`CANCELED\`, releasing the seats.`,
         });
 
         if (request.user!.email) {
-          void sendBookingCancellation(mailSender, request.user!.email, {
-            reference: `MH-${result.id}`,
-            hikerName: `${request.user!.name} ${request.user!.surname ?? ""}`.trim(),
-            slotStart: new Date(hutSlotStartMs(slot.date, slot.from)),
-            slotEnd: new Date(hutSlotStartMs(slot.date, slot.to)),
-            partySize,
-            requirements: formatBookingRequirements(description, allergens),
-          }).catch((err) => {
-            request.log.error({ err, bookingId }, "Failed to send booking cancellation email");
+          void sendBookingNotification(
+            mailSender,
+            request.user!.email,
+            bookingEmailDetails(
+              `MH-${result.id}`,
+              `${request.user!.name} ${request.user!.surname ?? ""}`.trim(),
+              slot,
+              partySize,
+              description,
+              allergens,
+            ),
+            "cancellation",
+          ).catch((err) => {
+            request.log.error(
+              { err, bookingId },
+              "Failed to send booking cancellation email",
+            );
           });
         }
         return reply.status(200).send(result);
       } catch (error) {
-        if (error instanceof BookingError) {
-          return reply.status(error.statusCode).send({ error: error.message });
-        }
-        request.log.error(error);
-        return reply.status(500).send({ error: "Internal server error" });
+        return sendRouteError(request, reply, error, BookingError);
       }
     },
   );

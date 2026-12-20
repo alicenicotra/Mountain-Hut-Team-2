@@ -1,3 +1,4 @@
+import { appendToGroup } from "#src/shared/collections";
 import { and, asc, eq, inArray, lte } from "drizzle-orm";
 
 import { db } from "#src/db/database";
@@ -70,7 +71,7 @@ export function createOverdueScheduler({
 
     const byHike = new Map<number, Job[]>();
     for (const job of jobs) {
-      byHike.set(job.hikeId, [...(byHike.get(job.hikeId) ?? []), job]);
+      appendToGroup(byHike, job.hikeId, job);
     }
     return byHike;
   }

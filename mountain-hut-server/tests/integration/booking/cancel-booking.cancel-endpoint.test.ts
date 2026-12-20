@@ -7,54 +7,36 @@ import {
   it,
   vi,
 } from "vitest";
-import type { Client } from "@libsql/client";
 import argon2 from "argon2";
 import { and, eq } from "drizzle-orm";
 import {
   allergensTable,
+  reservationNotificationsTable,
   reservationAllergensTable,
   reservationsTable,
   tableAvailabilityTable,
   tablesTable,
   timeSlotTable,
   usersTable,
-} from "../../../src/db/schema.ts";
+} from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
+import { loginAndGetCookie } from "../helpers/auth.ts";
+import { romeDate } from "../helpers/date.ts";
+import { getMockedDatabase } from "../helpers/db.ts";
 
 // Exercise real DELETE /api/v1/bookings/:bookingId endpoint against isolated SQLite database.
-vi.mock("../../../src/db/database.ts", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return {
-    db,
-    __integrationTestClient: client,
-    __integrationTestCleanup: cleanup,
-  };
+vi.mock("#src/db/database", async () => {
+  const { createMockDatabaseModule } = await import("../helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const { db: testDb } = await import("../../../src/db/database.ts");
-const { __integrationTestClient: client, __integrationTestCleanup: cleanup } =
-  (await import("../../../src/db/database.ts")) as unknown as {
-    __integrationTestClient: Client;
-    __integrationTestCleanup: () => void;
-  };
-const { SmtpEmailSender } = await import("../../../src/notifications/sender.ts");
-const mail = vi.spyOn(SmtpEmailSender.prototype, "send").mockResolvedValue(undefined);
-const { buildApp } = await import("../../../src/server.ts");
+const { db: testDb, client, cleanup } = await getMockedDatabase();
+const { SmtpEmailSender } = await import("#src/notifications/sender");
+const mail = vi
+  .spyOn(SmtpEmailSender.prototype, "send")
+  .mockResolvedValue(undefined);
+const { buildApp } = await import("#src/server");
 const app = buildApp({ logger: false });
-
-function romeDate(daysFromToday: number): string {
-  const date = new Date(Date.now() + daysFromToday * 24 * 60 * 60 * 1000);
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Rome",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const part = (type: string) =>
-    parts.find((item) => item.type === type)!.value;
-  return `${part("year")}-${part("month")}-${part("day")}`;
-}
 
 const TEST_PASSWORD = "test-password-cancel-106";
 let passwordHash = "";
@@ -126,16 +108,7 @@ const emails: Record<number, string> = {
 };
 
 async function loginAs(userId: number): Promise<string> {
-  const res = await app.inject({
-    method: "POST",
-    url: "/api/v1/auth/login",
-    payload: { email: emails[userId], password: TEST_PASSWORD },
-  });
-  expect(res.statusCode).toBe(200);
-  const cookieHeader = res.headers["set-cookie"];
-  return Array.isArray(cookieHeader)
-    ? cookieHeader[0]
-    : (cookieHeader as string);
+  return loginAndGetCookie(app, emails[userId], TEST_PASSWORD);
 }
 
 async function deleteBooking(bookingId: number | string, cookie?: string) {
@@ -170,16 +143,207 @@ describe("MH-106: DELETE /api/v1/bookings/:bookingId — Cancel a booking API", 
       expect(res.json().error).toMatch(/authentication required/i);
     });
 
-    it("403: rejects employee and warden users", async () => {
+    it("403: rejects employee users", async () => {
       const employeeCookie = await loginAs(3);
-      const resEmployee = await deleteBooking(1, employeeCookie);
-      expect(resEmployee.statusCode).toBe(403);
-      expect(resEmployee.json().error).toMatch("Insufficient permissions");
+      const res = await deleteBooking(1, employeeCookie);
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toMatch("Insufficient permissions");
+    });
+
+    it("allows a warden to cancel a booking and returns the staff booking shape", async () => {
+      const createdAt = "2026-11-15 10:00:00";
+      await testDb.insert(reservationsTable).values([
+        {
+          id: 60,
+          userId: 1,
+          slotId: 1,
+          tableId: 1,
+          partySize: 2,
+          status: "PLACED",
+          createdAt,
+        },
+        {
+          id: 61,
+          userId: 1,
+          slotId: 1,
+          tableId: 2,
+          partySize: 3,
+          status: "PLACED",
+          createdAt,
+        },
+      ]);
+      await testDb.insert(reservationAllergensTable).values({
+        reservationId: 60,
+        allergenId: 1,
+      });
 
       const wardenCookie = await loginAs(4);
-      const resWarden = await deleteBooking(1, wardenCookie);
-      expect(resWarden.statusCode).toBe(403);
-      expect(resWarden.json().error).toMatch("Insufficient permissions");
+      const res = await deleteBooking(60, wardenCookie);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({
+        bookingId: 60,
+        status: "CANCELED",
+        partySize: 5,
+        description: null,
+        allergens: [{ id: 1, name: "Peanuts" }],
+        date: futureDate,
+        slot: { id: 1, from: "12:00", to: "13:00" },
+        hiker: {
+          id: 1,
+          name: "Alice",
+          surname: "Hiker",
+          phoneNumber: null,
+          email: emails[1],
+        },
+        tables: [],
+      });
+
+      const canceledRows = await testDb
+        .select()
+        .from(reservationsTable)
+        .where(
+          and(
+            eq(reservationsTable.userId, 1),
+            eq(reservationsTable.slotId, 1),
+          ),
+        );
+      expect(canceledRows).toHaveLength(2);
+      expect(canceledRows.every((row) => row.status === "CANCELED")).toBe(true);
+
+      const notifications = await testDb
+        .select()
+        .from(reservationNotificationsTable);
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        reservationId: 60,
+        userId: 1,
+        type: "CANCELLED",
+        reason: null,
+      });
+      expect(mail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: emails[1],
+          subject: expect.stringContaining("reservation #60 was cancelled"),
+        }),
+      );
+    });
+
+    it("rolls back a warden cancellation if its in-app notification cannot be saved", async () => {
+      await testDb.insert(reservationsTable).values({
+        id: 63,
+        userId: 1,
+        slotId: 1,
+        tableId: 1,
+        partySize: 2,
+        status: "PLACED",
+        createdAt: "2026-11-15 10:00:00",
+      });
+      await client.execute(`
+        CREATE TRIGGER mh252_notifications_down
+        BEFORE INSERT ON reservation_notifications
+        BEGIN SELECT RAISE(ABORT, 'notifications are down'); END`);
+
+      try {
+        const res = await deleteBooking(63, await loginAs(4));
+        const [reservation] = await testDb
+          .select()
+          .from(reservationsTable)
+          .where(eq(reservationsTable.id, 63));
+
+        expect(res.statusCode).toBe(500);
+        expect(reservation.status).toBe("PLACED");
+        expect(await testDb.select().from(reservationNotificationsTable)).toEqual([]);
+        expect(mail).not.toHaveBeenCalled();
+      } finally {
+        await client.execute("DROP TRIGGER IF EXISTS mh252_notifications_down");
+      }
+    });
+
+    it("shows the full party in notifications for a booking split across tables", async () => {
+      const createdAt = "2026-11-15 10:00:00";
+      await testDb.insert(reservationsTable).values([
+        {
+          id: 64,
+          userId: 1,
+          slotId: 1,
+          tableId: 1,
+          partySize: 1,
+          status: "PLACED",
+          createdAt,
+        },
+        {
+          id: 65,
+          userId: 1,
+          slotId: 1,
+          tableId: 2,
+          partySize: 4,
+          status: "PLACED",
+          createdAt,
+        },
+      ]);
+
+      const res = await deleteBooking(64, await loginAs(4));
+      expect(res.statusCode).toBe(200);
+
+      const notifications = await app.inject({
+        method: "GET",
+        url: "/api/v1/reservation-notifications",
+        headers: { cookie: await loginAs(1) },
+      });
+      expect(notifications.statusCode).toBe(200);
+      const [notification] = notifications.json();
+      expect(notification.reservation).toMatchObject({
+        partySize: 5,
+        status: "CANCELED",
+      });
+      expect(notification.reservation.tableCode).toContain("T1");
+      expect(notification.reservation.tableCode).toContain("T2");
+      expect(mail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: expect.stringContaining("party of 5"),
+        }),
+      );
+    });
+
+    it("accepts an optional cancellation reason and rejects reasons over 500 characters", async () => {
+      await testDb.insert(reservationsTable).values({
+        id: 62,
+        userId: 1,
+        slotId: 1,
+        tableId: 1,
+        partySize: 2,
+        status: "PLACED",
+        createdAt: "2026-11-15 10:00:00",
+      });
+      const wardenCookie = await loginAs(4);
+
+      const invalid = await app.inject({
+        method: "DELETE",
+        url: "/api/v1/bookings/62",
+        headers: { cookie: wardenCookie, "content-type": "application/json" },
+        payload: { reason: "x".repeat(501) },
+      });
+      expect(invalid.statusCode).toBe(400);
+
+      const valid = await app.inject({
+        method: "DELETE",
+        url: "/api/v1/bookings/62",
+        headers: { cookie: wardenCookie, "content-type": "application/json" },
+        payload: { reason: "Hut maintenance" },
+      });
+      expect(valid.statusCode).toBe(200);
+
+      const [notification] = await testDb
+        .select()
+        .from(reservationNotificationsTable)
+        .where(eq(reservationNotificationsTable.reservationId, 62));
+      expect(notification.reason).toBe("Hut maintenance");
+      expect(mail).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          text: expect.stringContaining("Reason: Hut maintenance"),
+        }),
+      );
     });
   });
 
@@ -235,6 +399,29 @@ describe("MH-106: DELETE /api/v1/bookings/:bookingId — Cancel a booking API", 
   });
 
   describe("Status & Time Cutoff Rules", () => {
+    it("409: rejects a warden cancellation after the slot has started", async () => {
+      await testDb.insert(reservationsTable).values({
+        id: 23,
+        userId: 1,
+        slotId: 3,
+        tableId: 1,
+        partySize: 2,
+        status: "PLACED",
+        createdAt: "2026-11-05 10:00:00",
+      });
+
+      const wardenCookie = await loginAs(4);
+      const res = await deleteBooking(23, wardenCookie);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toMatch(/time slot has already started/i);
+
+      const [row] = await testDb
+        .select()
+        .from(reservationsTable)
+        .where(eq(reservationsTable.id, 23));
+      expect(row.status).toBe("PLACED");
+    });
+
     it("409: rejects cancelling an already CANCELED booking", async () => {
       await testDb.insert(reservationsTable).values({
         id: 20,
@@ -311,11 +498,15 @@ describe("MH-106: DELETE /api/v1/bookings/:bookingId — Cancel a booking API", 
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ id: 29, status: "CANCELED" });
       expect(mail).toHaveBeenCalledTimes(1);
-      expect(mail).toHaveBeenCalledWith(expect.objectContaining({
-        to: emails[1],
-        subject: "Booking canceled MH-29",
-        text: expect.stringContaining("Allergens: Peanuts. Details: Window seat"),
-      }));
+      expect(mail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: emails[1],
+          subject: "Booking canceled MH-29",
+          text: expect.stringContaining(
+            "Allergens: Peanuts. Details: Window seat",
+          ),
+        }),
+      );
     });
 
     it("200: cancels a single-table booking and updates status to CANCELED", async () => {
@@ -429,8 +620,7 @@ describe("MH-106: DELETE /api/v1/bookings/:bookingId — Cancel a booking API", 
     });
 
     it("500: returns internal server error on unexpected cancellation failure", async () => {
-      const cancelModule =
-        await import("../../../src/booking/services/cancel-booking.ts");
+      const cancelModule = await import("#src/booking/services/cancel-booking");
       const spy = vi
         .spyOn(cancelModule, "cancelBookingWithDetails")
         .mockRejectedValueOnce(new Error("Unexpected failure"));

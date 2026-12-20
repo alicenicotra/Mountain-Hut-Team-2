@@ -1,20 +1,16 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { createStaffBooking } from "../api/bookings-api.ts";
 import { createHiker } from "../api/hikers-api.ts";
 import ConfirmedReservation, {
   type Confirmed,
-} from "../components/ConfirmedReservation.tsx";
-import SlotStep from "../components/SlotStep.tsx";
+} from "./ConfirmedReservation.tsx";
+import SlotStep from "./SlotStep.tsx";
 import { useAvailability } from "../hooks/useAvailability.ts";
-import PageHeader from "../../shared/components/PageHeader.tsx";
 import Icon from "../../shared/components/Icon.tsx";
 import { primaryButton, sectionCard as card } from "../../shared/styles.ts";
 import { ApiError } from "../../shared/api/client.ts";
-import {
-  formatDay,
-  slotHasStarted,
-  todayString,
-} from "../../shared/utils/date.ts";
+import { formatDay, todayString } from "../../shared/utils/date.ts";
+import { slotHasStarted } from "../rules/booking-rules.ts";
 import type { SlotAvailability } from "../types/availability.ts";
 import {
   NO_ACCOUNT,
@@ -25,9 +21,11 @@ import {
   type NewHiker,
   type QuickDetails,
 } from "../types/hiker.ts";
-import HikerStep from "../components/HikerStep.tsx";
+import HikerStep from "./HikerStep.tsx";
+import RequirementsFields from "./RequirementsFields.tsx";
 import { MAX_PARTY_SIZE } from "../types/booking.ts";
 import { people } from "../../shared/utils/formatting.ts";
+import Notice from "../../shared/components/Notice.tsx";
 
 // The backend's message for a hiker that could not be created
 function creationError(err: unknown): string {
@@ -54,8 +52,20 @@ function bookingError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export default function EmployeeReservationPage() {
-  const [date, setDate] = useState(todayString());
+interface NewReservationFormProps {
+  // Called after a reservation is confirmed, e.g. to reload a list of reservations
+  onCreated?: () => void;
+  // The day chosen by the page around the form: then the form has no day bar of its own
+  date?: string;
+  // A title shown at the top of the form, e.g. the section title of a page
+  heading?: ReactNode;
+}
+
+// MH-07 / MH-249: the staff flow to reserve a table for a hiker
+// ("When and how many", "Who", Reserve), reusable inside a page
+export default function NewReservationForm({ onCreated, date: pageDate, heading }: NewReservationFormProps) {
+  const [ownDate, setOwnDate] = useState(todayString());
+  const date = pageDate ?? ownDate;
   // Kept as text so the field can be empty while typing
   const [partySize, setPartySize] = useState("2");
   const [slotId, setSlotId] = useState<number | null>(null);
@@ -63,6 +73,8 @@ export default function EmployeeReservationPage() {
   const [hiker, setHiker] = useState<HikerMatch | null>(null);
   const [account, setAccount] = useState<AccountDetails>(NO_ACCOUNT);
   const [quick, setQuick] = useState<QuickDetails>(NO_QUICK);
+  const [hasRequirements, setHasRequirements] = useState(false);
+  const [description, setDescription] = useState("");
   // The password of the hiker just created with "New account", until the reservation is done
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(
     null,
@@ -84,10 +96,16 @@ export default function EmployeeReservationPage() {
   const selectedSlot =
     slots.find((s) => s.slotId === slotId && bookable(s)) ?? null;
 
-  function changeDate(value: string) {
-    setDate(value);
+  // A slot belongs to one day: another day, chosen here or by the page, needs another slot
+  const [slotsDate, setSlotsDate] = useState(date);
+  if (slotsDate !== date) {
+    setSlotsDate(date);
     setSlotId(null);
     setError(null);
+  }
+
+  function changeDate(value: string) {
+    setOwnDate(value);
   }
 
   function changePartySize(value: string) {
@@ -128,6 +146,8 @@ export default function EmployeeReservationPage() {
     setHiker(null);
     setAccount(NO_ACCOUNT);
     setQuick(NO_QUICK);
+    setHasRequirements(false);
+    setDescription("");
     setTemporaryPassword(null);
     setMode("existing");
     setReload((r) => r + 1);
@@ -200,11 +220,13 @@ export default function EmployeeReservationPage() {
       return;
     }
 
+    const requirements = hasRequirements ? description.trim() : "";
     try {
       const booking = await createStaffBooking({
         hikerId: target.id,
         slotId: selectedSlot.slotId,
         partySize: party,
+        ...(requirements && { description: requirements }),
       });
       setConfirmed({
         booking,
@@ -213,6 +235,7 @@ export default function EmployeeReservationPage() {
         hiker: target,
         temporaryPassword: password,
       });
+      onCreated?.();
     } catch (err) {
       setError(bookingError(err));
       // Someone else may have taken the seats in the meantime
@@ -223,18 +246,12 @@ export default function EmployeeReservationPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        icon="calendar"
-        eyebrow="Staff · Front desk"
-        title="New reservation"
-        subtitle="For hikers who call, write or arrive at the hut."
-      />
-
+    <>
       {confirmed ? (
         <ConfirmedReservation confirmed={confirmed} onNew={startNew} />
       ) : (
         <form onSubmit={handleSubmit} className={`${card} space-y-8`}>
+          {heading}
           <SlotStep
             date={date}
             partySize={partySize}
@@ -243,6 +260,7 @@ export default function EmployeeReservationPage() {
             current={current}
             selectedSlotId={selectedSlot?.slotId ?? null}
             onDateChange={changeDate}
+            showDayBar={pageDate === undefined}
             onPartySizeChange={changePartySize}
             onSelectSlot={selectSlot}
           />
@@ -259,6 +277,15 @@ export default function EmployeeReservationPage() {
                 onHikerSelect={chooseHiker}
                 onAccountChange={changeAccount}
                 onQuickChange={changeQuick}
+              />
+
+              <RequirementsFields
+                enabled={hasRequirements}
+                onToggle={setHasRequirements}
+                description={description}
+                onDescriptionChange={setDescription}
+                textareaId="new-reservation-requirements"
+                toggleLabel="The hiker has allergies, intolerances or special requests"
               />
 
               <div className="flex flex-wrap items-center gap-4 rounded-xl border border-green-200 bg-linear-to-r from-green-50 to-white p-4 animate-fade-up">
@@ -281,16 +308,12 @@ export default function EmployeeReservationPage() {
           )}
 
           {error && (
-            <div
-              role="alert"
-              className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
-            >
-              <Icon name="warning" className="w-5 h-5" />
+            <Notice>
               <p>{error}</p>
-            </div>
+            </Notice>
           )}
         </form>
       )}
-    </div>
+    </>
   );
 }
