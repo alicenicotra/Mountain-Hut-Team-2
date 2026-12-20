@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import {
   expect,
   type APIRequestContext,
@@ -128,7 +128,8 @@ export function tomorrowDate(): string {
  * other or with the seed.
  */
 export function farFutureDay(minOffset = 365, span = 30000): string {
-  return addDays(hutDate(), minOffset + Math.floor(Math.random() * span));
+  const randomOffset = span > 0 ? randomInt(span) : 0;
+  return addDays(hutDate(), minOffset + randomOffset);
 }
 
 /**

@@ -21,7 +21,7 @@ COPY --from=builder --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node package*.json ./
 COPY --chown=node:node src ./src
 COPY --chown=node:node drizzle.config.ts ./
-COPY --chown=node:node docker-entrypoint.sh ./
+COPY --chown=root:root --chmod=0555 docker-entrypoint.sh ./
 
 EXPOSE 3000
 

@@ -1,4 +1,5 @@
 import argon2 from "argon2";
+import { randomInt } from "node:crypto";
 
 import { usersTable, type UserType } from "#src/db/schema";
 import type { FullUser } from "#src/users/user-repository";
@@ -15,7 +16,7 @@ export function formatHutDate(offsetDays: number): string {
 }
 
 export const randomPhone = () =>
-  `+393${Math.floor(100_000_000 + Math.random() * 900_000_000)}`;
+  `+393${randomInt(100_000_000, 1_000_000_000)}`;
 
 export const TEST_PASSWORD = "Password123!";
 export async function seedRandomUserWithRole(

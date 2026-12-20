@@ -21,7 +21,9 @@ const TITLES: Record<string, string> = {
 export function pageTitle(pathname: string): string {
   if (pathname === "/") return APP_NAME;
   // "/booking/" is the same page as "/booking"
-  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  let pathEnd = pathname.length;
+  while (pathEnd > 1 && pathname[pathEnd - 1] === "/") pathEnd--;
+  const path = pathname.slice(0, pathEnd);
   // MH-260: one page per hike, so it cannot be a key of TITLES
   const title = /^\/employee\/hikes\/[^/]+\/emergency$/.test(path)
     ? "Emergency details"
