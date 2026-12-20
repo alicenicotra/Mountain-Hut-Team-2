@@ -7,11 +7,10 @@ import {
   it,
   vi,
 } from "vitest";
-import argon2 from "argon2";
 import { asc } from "drizzle-orm";
+import { buildApp } from "#src/server";
 import {
   reservationsTable,
-  usersTable,
   timeSlotTable,
   tablesTable,
   tableAvailabilityTable,
@@ -19,8 +18,10 @@ import {
   reservationAllergensTable,
 } from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
+import { loginAndGetCookie } from "../helpers/auth.ts";
 import { romeDate } from "../helpers/date.ts";
 import { getMockedDatabase } from "../helpers/db.ts";
+import { seedUser, TEST_PASSWORD } from "../../utils.ts";
 
 /**
  * Real HTTP integration tests for MH-18.
@@ -34,62 +35,49 @@ vi.mock("#src/db/database", async () => {
   return createMockDatabaseModule();
 });
 
-// Imports are intentionally AFTER vi.mock: buildApp -> routes -> booking service
-// must all use the same temporary SQLite database connection.
 const { db: testDb, client, cleanup } = await getMockedDatabase();
-const { buildApp } = await import("#src/server");
-const app = buildApp({ logger: false });
-
-let passwordHash = "";
-const TEST_PASSWORD = "test-password-for-booking";
+const app = await buildApp({ logger: false });
 
 const futureDate = romeDate(3);
 const pastDate = romeDate(-3);
 
 async function resetFixture() {
   await resetTestDatabase(client);
-  await testDb.insert(usersTable).values([
-    {
-      id: 1,
-      email: "hiker1@example.com",
-      passwordHash,
-      name: "Hiker",
-      surname: "One",
-      type: "HIKER",
-    },
-    {
-      id: 2,
-      email: "hiker2@example.com",
-      passwordHash,
-      name: "Hiker",
-      surname: "Two",
-      type: "HIKER",
-    },
-    {
-      id: 3,
-      email: "staff@example.com",
-      passwordHash,
-      name: "Employee",
-      surname: "Three",
-      type: "EMPLOYEE",
-    },
-    {
-      id: 4,
-      email: "hiker4@example.com",
-      passwordHash,
-      name: "Hiker",
-      surname: "Four",
-      type: "HIKER",
-    },
-    {
-      id: 5,
-      email: "warden@example.com",
-      passwordHash,
-      name: "Warden",
-      surname: "Five",
-      type: "WARDEN",
-    },
-  ]);
+  await seedUser(testDb, {
+    id: 1,
+    email: "hiker1@example.com",
+    name: "Hiker",
+    surname: "One",
+    type: "HIKER",
+  });
+  await seedUser(testDb, {
+    id: 2,
+    email: "hiker2@example.com",
+    name: "Hiker",
+    surname: "Two",
+    type: "HIKER",
+  });
+  await seedUser(testDb, {
+    id: 3,
+    email: "staff@example.com",
+    name: "Employee",
+    surname: "Three",
+    type: "EMPLOYEE",
+  });
+  await seedUser(testDb, {
+    id: 4,
+    email: "hiker4@example.com",
+    name: "Hiker",
+    surname: "Four",
+    type: "HIKER",
+  });
+  await seedUser(testDb, {
+    id: 5,
+    email: "warden@example.com",
+    name: "Warden",
+    surname: "Five",
+    type: "WARDEN",
+  });
   await testDb.insert(tablesTable).values([
     { id: 1, code: "T1", seats: 2 },
     { id: 2, code: "T2", seats: 4 },
@@ -135,21 +123,10 @@ async function postBooking(
   body: Record<string, unknown>,
   actingUserId: number | null = 1,
 ) {
-  let cookie = "";
-  if (actingUserId !== null) {
-    const login = await app.inject({
-      method: "POST",
-      url: "/api/v1/auth/login",
-      payload: { email: emails[actingUserId], password: TEST_PASSWORD },
-    });
-    expect(login.statusCode).toBe(200);
-    const setCookie = login.headers["set-cookie"];
-    cookie = (Array.isArray(setCookie) ? setCookie : [setCookie])
-      .filter((value): value is string => typeof value === "string")
-      .map((value) => value.split(";")[0])
-      .join("; ");
-    expect(cookie).not.toBe("");
-  }
+  const cookie =
+    actingUserId === null
+      ? ""
+      : await loginAndGetCookie(app, emails[actingUserId], TEST_PASSWORD);
 
   return app.inject({
     method: "POST",
@@ -163,17 +140,7 @@ async function postBooking(
 }
 
 async function cookieFor(userId: number) {
-  const login = await app.inject({
-    method: "POST",
-    url: "/api/v1/auth/login",
-    payload: { email: emails[userId], password: TEST_PASSWORD },
-  });
-  expect(login.statusCode).toBe(200);
-  const setCookie = login.headers["set-cookie"];
-  return (Array.isArray(setCookie) ? setCookie : [setCookie])
-    .filter((value): value is string => typeof value === "string")
-    .map((value) => value.split(";")[0])
-    .join("; ");
+  return loginAndGetCookie(app, emails[userId], TEST_PASSWORD);
 }
 
 async function reservationRows() {
@@ -184,7 +151,6 @@ async function reservationRows() {
 }
 
 beforeAll(async () => {
-  passwordHash = await argon2.hash(TEST_PASSWORD);
   await app.ready();
 });
 
@@ -1346,7 +1312,6 @@ describe("MH-78: allergens integration (MH-05)", () => {
     );
   });
 });
-
 
 describe("MH-16 waiting list integration", () => {
   const url = "/api/v1/waiting-list";

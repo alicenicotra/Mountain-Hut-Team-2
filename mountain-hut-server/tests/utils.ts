@@ -19,13 +19,16 @@ export const randomPhone = () => `+393${randomInt(100_000_000, 1_000_000_000)}`;
 
 export const TEST_PASSWORD = "Password123!";
 
-type SeedUserInput = { type: UserType } & Partial<Omit<UserData, "type">>;
+type SeedUserInput = { type: UserType; id?: number } & Partial<
+  Omit<UserData, "type">
+>;
 
 export async function seedUser(
   executor: DbExecutor,
   input: SeedUserInput,
 ): Promise<User> {
   const {
+    id,
     type,
     name = type,
     email = `${name}@hut.test`,
@@ -39,6 +42,7 @@ export async function seedUser(
   const [user] = await executor
     .insert(usersTable)
     .values({
+      ...(id === undefined ? {} : { id }),
       email,
       passwordHash,
       name,

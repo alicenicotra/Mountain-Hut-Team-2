@@ -1,8 +1,9 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Client } from "@libsql/client";
 import { eq } from "drizzle-orm";
-import { hikesTable, usersTable } from "#src/db/schema";
+import { hikesTable } from "#src/db/schema";
+import { getMockedDatabase } from "../../integration/helpers/db.ts";
 import { resetTestDatabase } from "../../test-database.ts";
+import { seedUser } from "../../utils.ts";
 
 /**
  * MH-214: unit tests for story MH-22 (confirm safe arrival), task MH-191.
@@ -10,20 +11,12 @@ import { resetTestDatabase } from "../../test-database.ts";
  * (course clarification of 25 Nov 2026).
  */
 vi.mock("#src/db/database", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return { db, __testClient: client, __testCleanup: cleanup };
+  const { createMockDatabaseModule } =
+    await import("../../integration/helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const {
-  db,
-  __testClient: client,
-  __testCleanup: cleanup,
-} = (await import("#src/db/database")) as unknown as {
-  db: (typeof import("#src/db/database"))["db"];
-  __testClient: Client;
-  __testCleanup: () => void;
-};
+const { db, client, cleanup } = await getMockedDatabase();
 const { completeHike, hikeOutcome, withOutcome } =
   await import("#src/hikes/hike-completion");
 
@@ -50,24 +43,22 @@ async function completedAtOf(id: number) {
 
 beforeEach(async () => {
   await resetTestDatabase(client);
-  await db.insert(usersTable).values([
-    {
-      id: ANNA,
-      email: "anna@example.com",
-      passwordHash: "hash",
-      name: "Anna",
-      surname: "Alpine",
-      type: "HIKER",
-    },
-    {
-      id: BRUNO,
-      email: "bruno@example.com",
-      passwordHash: "hash",
-      name: "Bruno",
-      surname: "Bivouac",
-      type: "HIKER",
-    },
-  ]);
+  await seedUser(db, {
+    id: ANNA,
+    email: "anna@example.com",
+    passwordHash: "hash",
+    name: "Anna",
+    surname: "Alpine",
+    type: "HIKER",
+  });
+  await seedUser(db, {
+    id: BRUNO,
+    email: "bruno@example.com",
+    passwordHash: "hash",
+    name: "Bruno",
+    surname: "Bivouac",
+    type: "HIKER",
+  });
 });
 
 afterAll(async () => {

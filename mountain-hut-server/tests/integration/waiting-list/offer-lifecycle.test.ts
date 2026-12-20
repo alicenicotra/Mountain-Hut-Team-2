@@ -7,8 +7,8 @@ import {
   it,
   vi,
 } from "vitest";
-import argon2 from "argon2";
 
+import { buildApp } from "#src/server";
 import {
   allergensTable,
   reservationAllergensTable,
@@ -16,13 +16,13 @@ import {
   tableAvailabilityTable,
   tablesTable,
   timeSlotTable,
-  usersTable,
   waitingListTable,
 } from "#src/db/schema";
 import { getMockedDatabase } from "../helpers/db.ts";
 import { loginAndGetCookie } from "../helpers/auth.ts";
 import { romeDate } from "../helpers/date.ts";
 import { resetTestDatabase } from "../../test-database.ts";
+import { seedUser, TEST_PASSWORD } from "../../utils.ts";
 
 vi.mock("#src/db/database", async () => {
   const { createMockDatabaseModule } = await import("../helpers/db.ts");
@@ -34,46 +34,38 @@ const { SmtpEmailSender } = await import("#src/notifications/sender");
 const mail = vi
   .spyOn(SmtpEmailSender.prototype, "send")
   .mockResolvedValue(undefined);
-const { buildApp } = await import("#src/server");
 const { createWaitingListScheduler } =
   await import("#src/waiting-list/offer-scheduler");
-const app = buildApp({ logger: false });
+const app = await buildApp({ logger: false });
 
-const TEST_PASSWORD = "test-password-waiting-list";
 const date = romeDate(3);
-let passwordHash = "";
 let ownerCookie = "";
 let smallerHikerCookie = "";
 let largerHikerCookie = "";
 
 async function resetFixture() {
   await resetTestDatabase(client);
-  await testDb.insert(usersTable).values([
-    {
-      id: 1,
-      email: "owner@example.test",
-      passwordHash,
-      name: "Olivia",
-      surname: "Owner",
-      type: "HIKER",
-    },
-    {
-      id: 2,
-      email: "small@example.test",
-      passwordHash,
-      name: "Sam",
-      surname: "Small",
-      type: "HIKER",
-    },
-    {
-      id: 3,
-      email: "large@example.test",
-      passwordHash,
-      name: "Mary",
-      surname: "Large",
-      type: "HIKER",
-    },
-  ]);
+  await seedUser(testDb, {
+    id: 1,
+    email: "owner@example.test",
+    name: "Olivia",
+    surname: "Owner",
+    type: "HIKER",
+  });
+  await seedUser(testDb, {
+    id: 2,
+    email: "small@example.test",
+    name: "Sam",
+    surname: "Small",
+    type: "HIKER",
+  });
+  await seedUser(testDb, {
+    id: 3,
+    email: "large@example.test",
+    name: "Mary",
+    surname: "Large",
+    type: "HIKER",
+  });
   await testDb.insert(tablesTable).values({ id: 1, code: "T1", seats: 4 });
   await testDb.insert(timeSlotTable).values({
     id: 1,
@@ -105,7 +97,6 @@ async function resetFixture() {
 }
 
 beforeAll(async () => {
-  passwordHash = await argon2.hash(TEST_PASSWORD);
   await app.ready();
 });
 
@@ -234,9 +225,11 @@ describe("waiting-list offer lifecycle", () => {
     const acceptedBooking = accepted.json();
     const confirmationEmail = mail.mock.calls
       .map(([message]) => message)
-      .find(({ to, subject }) =>
-        to === "small@example.test" &&
-        subject === `Booking confirmation MH-${acceptedBooking.reservations[0].reservationId}`
+      .find(
+        ({ to, subject }) =>
+          to === "small@example.test" &&
+          subject ===
+            `Booking confirmation MH-${acceptedBooking.reservations[0].reservationId}`,
       );
     expect(confirmationEmail?.text).toContain("Party Size: 3");
 

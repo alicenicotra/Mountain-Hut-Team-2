@@ -8,20 +8,20 @@ import {
   it,
   vi,
 } from "vitest";
-import argon2 from "argon2";
 import { eq } from "drizzle-orm";
+import { buildApp } from "#src/server";
 import {
   reservationNotificationsTable,
   reservationsTable,
   tableAvailabilityTable,
   tablesTable,
   timeSlotTable,
-  usersTable,
 } from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
 import { loginAndGetCookie } from "../helpers/auth.ts";
 import { romeDate } from "../helpers/date.ts";
 import { getMockedDatabase } from "../helpers/db.ts";
+import { seedUser, TEST_PASSWORD } from "../../utils.ts";
 
 // MH-252: integration tests for story MH-15 "As a warden I want to cancel a reservation".
 // They go through the real endpoints only, from the hiker booking to what everyone sees after
@@ -39,11 +39,7 @@ const { SmtpEmailSender } = await import("#src/notifications/sender");
 const mail = vi
   .spyOn(SmtpEmailSender.prototype, "send")
   .mockResolvedValue(undefined);
-const { buildApp } = await import("#src/server");
-const app = buildApp({ logger: false });
-
-const TEST_PASSWORD = "test-password-mh-252";
-let passwordHash = "";
+const app = await buildApp({ logger: false });
 
 const ANNA = 1; // hiker who books
 const BEN = 2; // another hiker
@@ -63,12 +59,34 @@ const WINTER_DAY = "2027-01-15";
 
 async function resetFixture() {
   await resetTestDatabase(client);
-  await testDb.insert(usersTable).values([
-    { id: ANNA, email: EMAILS[ANNA], passwordHash, name: "Anna", surname: "Rossi", type: "HIKER" },
-    { id: BEN, email: EMAILS[BEN], passwordHash, name: "Ben", surname: "Bianchi", type: "HIKER" },
-    { id: CARLA, email: EMAILS[CARLA], passwordHash, name: "Carla", surname: "Staff", type: "EMPLOYEE" },
-    { id: DARIO, email: EMAILS[DARIO], passwordHash, name: "Dario", surname: "Warden", type: "WARDEN" },
-  ]);
+  await seedUser(testDb, {
+    id: ANNA,
+    email: EMAILS[ANNA],
+    name: "Anna",
+    surname: "Rossi",
+    type: "HIKER",
+  });
+  await seedUser(testDb, {
+    id: BEN,
+    email: EMAILS[BEN],
+    name: "Ben",
+    surname: "Bianchi",
+    type: "HIKER",
+  });
+  await seedUser(testDb, {
+    id: CARLA,
+    email: EMAILS[CARLA],
+    name: "Carla",
+    surname: "Staff",
+    type: "EMPLOYEE",
+  });
+  await seedUser(testDb, {
+    id: DARIO,
+    email: EMAILS[DARIO],
+    name: "Dario",
+    surname: "Warden",
+    type: "WARDEN",
+  });
   await testDb.insert(tablesTable).values([
     { id: 1, code: "T1", seats: 4 },
     { id: 2, code: "T2", seats: 2 },
@@ -126,9 +144,7 @@ function wardenCancels(bookingId: number, cookie: string, body?: object) {
   return app.inject({
     method: "DELETE",
     url: `/api/v1/bookings/${bookingId}`,
-    headers: body
-      ? { cookie, "content-type": "application/json" }
-      : { cookie },
+    headers: body ? { cookie, "content-type": "application/json" } : { cookie },
     ...(body ? { payload: body } : {}),
   });
 }
@@ -164,7 +180,6 @@ async function notificationsOf(userId: number) {
 }
 
 beforeAll(async () => {
-  passwordHash = await argon2.hash(TEST_PASSWORD);
   await app.ready();
 });
 
@@ -180,6 +195,7 @@ afterEach(() => {
 afterAll(async () => {
   await app.close();
   mail.mockRestore();
+  client.close();
   cleanup();
 });
 
@@ -196,7 +212,11 @@ describe("MH-252: story MH-15, the warden cancels a reservation", () => {
       });
 
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ bookingId, status: "CANCELED", tables: [] });
+      expect(res.json()).toMatchObject({
+        bookingId,
+        status: "CANCELED",
+        tables: [],
+      });
 
       // staff list (MH-13): still listed, as canceled and without tables
       const listed = (await staffList(warden)).filter(
@@ -236,7 +256,9 @@ describe("MH-252: story MH-15, the warden cancels a reservation", () => {
       expect(mail).toHaveBeenCalledWith(
         expect.objectContaining({
           to: EMAILS[ANNA],
-          text: expect.stringContaining("Reason: The hut kitchen is closed for maintenance"),
+          text: expect.stringContaining(
+            "Reason: The hut kitchen is closed for maintenance",
+          ),
         }),
       );
     });
@@ -249,10 +271,16 @@ describe("MH-252: story MH-15, the warden cancels a reservation", () => {
 
       expect(res.statusCode).toBe(200);
       expect(await notificationsOf(ANNA)).toEqual([
-        expect.objectContaining({ reservationId: bookingId, type: "CANCELLED", reason: null }),
+        expect.objectContaining({
+          reservationId: bookingId,
+          type: "CANCELLED",
+          reason: null,
+        }),
       ]);
       expect(mail).toHaveBeenCalledTimes(1);
-      expect(mail).toHaveBeenCalledWith(expect.objectContaining({ to: EMAILS[ANNA] }));
+      expect(mail).toHaveBeenCalledWith(
+        expect.objectContaining({ to: EMAILS[ANNA] }),
+      );
     });
 
     it("canceling twice fails the second time and notifies the hiker only once", async () => {
@@ -275,10 +303,14 @@ describe("MH-252: story MH-15, the warden cancels a reservation", () => {
       const bookingId = await hikerBooks(ANNA, 2);
       mail.mockClear();
 
-      const res = await wardenCancels(bookingId, await loginAs(CARLA), { reason: "No" });
+      const res = await wardenCancels(bookingId, await loginAs(CARLA), {
+        reason: "No",
+      });
 
       expect(res.statusCode).toBe(403);
-      expect((await rowsOf(bookingId)).map((row) => row.status)).toEqual(["PLACED"]);
+      expect((await rowsOf(bookingId)).map((row) => row.status)).toEqual([
+        "PLACED",
+      ]);
       expect(await freeSeats()).toBe(4);
       expect(await notificationsOf(ANNA)).toEqual([]);
       expect(mail).not.toHaveBeenCalled();
@@ -290,7 +322,9 @@ describe("MH-252: story MH-15, the warden cancels a reservation", () => {
       const res = await wardenCancels(bookingId, await loginAs(BEN));
 
       expect(res.statusCode).toBe(404);
-      expect((await rowsOf(bookingId)).map((row) => row.status)).toEqual(["PLACED"]);
+      expect((await rowsOf(bookingId)).map((row) => row.status)).toEqual([
+        "PLACED",
+      ]);
     });
   });
 
@@ -299,7 +333,9 @@ describe("MH-252: story MH-15, the warden cancels a reservation", () => {
       const bookingId = await hikerBooks(ANNA, 2);
       const reason = "r".repeat(500);
 
-      const res = await wardenCancels(bookingId, await loginAs(DARIO), { reason });
+      const res = await wardenCancels(bookingId, await loginAs(DARIO), {
+        reason,
+      });
 
       expect(res.statusCode).toBe(200);
       expect((await notificationsOf(ANNA))[0].reason).toBe(reason);
@@ -315,7 +351,9 @@ describe("MH-252: story MH-15, the warden cancels a reservation", () => {
       });
 
       expect(res.statusCode).toBe(400);
-      expect((await rowsOf(bookingId)).map((row) => row.status)).toEqual(["PLACED"]);
+      expect((await rowsOf(bookingId)).map((row) => row.status)).toEqual([
+        "PLACED",
+      ]);
       expect(await notificationsOf(ANNA)).toEqual([]);
       expect(mail).not.toHaveBeenCalled();
     });
@@ -334,7 +372,9 @@ describe("MH-252: story MH-15, the warden cancels a reservation", () => {
       expect(joined.statusCode).toBe(201);
 
       const before = Date.now();
-      expect((await wardenCancels(bookingId, await loginAs(DARIO))).statusCode).toBe(200);
+      expect(
+        (await wardenCancels(bookingId, await loginAs(DARIO))).statusCode,
+      ).toBe(200);
 
       const mine = await app.inject({
         method: "GET",
@@ -343,7 +383,11 @@ describe("MH-252: story MH-15, the warden cancels a reservation", () => {
       });
       expect(mine.statusCode).toBe(200);
       const [entry] = mine.json();
-      expect(entry).toMatchObject({ id: joined.json().id, status: "OFFERED", partySize: 3 });
+      expect(entry).toMatchObject({
+        id: joined.json().id,
+        status: "OFFERED",
+        partySize: 3,
+      });
       // course issue #65: 6 hours to accept, at most until the slot starts
       const expiresAt = new Date(entry.offerExpiresAt).getTime();
       expect(expiresAt).toBeGreaterThan(before);
@@ -360,10 +404,15 @@ describe("MH-252: story MH-15, the warden cancels a reservation", () => {
       const bookingId = await hikerBooks(ANNA, 5); // 4 at T1 + 1 at T2
       expect(await rowsOf(bookingId)).toHaveLength(2);
 
-      expect((await wardenCancels(bookingId, await loginAs(DARIO))).statusCode).toBe(200);
+      expect(
+        (await wardenCancels(bookingId, await loginAs(DARIO))).statusCode,
+      ).toBe(200);
 
       const [notification] = await notificationsOf(ANNA);
-      expect(notification.reservation).toMatchObject({ partySize: 5, status: "CANCELED" });
+      expect(notification.reservation).toMatchObject({
+        partySize: 5,
+        status: "CANCELED",
+      });
     });
 
     it("never answers with an error after the reservation was canceled", async () => {
@@ -404,9 +453,19 @@ describe("MH-252: story MH-15, the warden cancels a reservation", () => {
 
     // 12:00 in Rome in January is 11:00 UTC
     it.each([
-      ["one minute before the slot starts", "2027-01-15T10:59:00Z", 200, "CANCELED"],
+      [
+        "one minute before the slot starts",
+        "2027-01-15T10:59:00Z",
+        200,
+        "CANCELED",
+      ],
       ["when the slot starts", "2027-01-15T11:00:00Z", 409, "PLACED"],
-      ["one minute after the slot started", "2027-01-15T11:01:00Z", 409, "PLACED"],
+      [
+        "one minute after the slot started",
+        "2027-01-15T11:01:00Z",
+        409,
+        "PLACED",
+      ],
     ])("%s", async (_label, now, statusCode, status) => {
       const bookingId = await winterBooking();
       vi.useFakeTimers({ toFake: ["Date"] });
@@ -415,7 +474,9 @@ describe("MH-252: story MH-15, the warden cancels a reservation", () => {
       const res = await wardenCancels(bookingId, await loginAs(DARIO));
 
       expect(res.statusCode).toBe(statusCode);
-      expect((await rowsOf(bookingId)).map((row) => row.status)).toEqual([status]);
+      expect((await rowsOf(bookingId)).map((row) => row.status)).toEqual([
+        status,
+      ]);
     });
   });
 });

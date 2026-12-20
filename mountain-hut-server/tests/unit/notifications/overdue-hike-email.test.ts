@@ -1,5 +1,4 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Client } from "@libsql/client";
 import { asc, eq } from "drizzle-orm";
 
 import {
@@ -10,23 +9,17 @@ import {
 } from "#src/db/schema";
 import { buildOverdueNotificationJobs } from "#src/hikes/overdue-notifications";
 import type { EmailSender } from "#src/notifications/sender";
+import { getMockedDatabase } from "../../integration/helpers/db.ts";
 import { resetTestDatabase } from "../../test-database.ts";
+import { seedUser } from "../../utils.ts";
 
 vi.mock("#src/db/database", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return { db, __testClient: client, __testCleanup: cleanup };
+  const { createMockDatabaseModule } =
+    await import("../../integration/helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const {
-  db,
-  __testClient: client,
-  __testCleanup: cleanup,
-} = (await import("#src/db/database")) as unknown as {
-  db: (typeof import("#src/db/database"))["db"];
-  __testClient: Client;
-  __testCleanup: () => void;
-};
+const { db, client, cleanup } = await getMockedDatabase();
 const { renderOverdueHikeEmail, sendOverdueHikeEmail } =
   await import("#src/notifications/overdue-hike-email");
 
@@ -57,41 +50,39 @@ const hike = {
 
 beforeEach(async () => {
   await resetTestDatabase(client);
-  await db.insert(usersTable).values([
-    {
-      id: 1,
-      email: details.hikerEmail,
-      passwordHash: "hash",
-      name: details.hikerName,
-      surname: details.hikerSurname,
-      phoneNumber: details.hikerPhoneNumber,
-      type: "HIKER",
-    },
-    {
-      id: 2,
-      email: "warden.one@example.test",
-      passwordHash: "hash",
-      name: "Warden",
-      surname: "One",
-      type: "WARDEN",
-    },
-    {
-      id: 3,
-      email: "employee@example.test",
-      passwordHash: "hash",
-      name: "Employee",
-      surname: "One",
-      type: "EMPLOYEE",
-    },
-    {
-      id: 4,
-      email: "warden.two@example.test",
-      passwordHash: "hash",
-      name: "Warden",
-      surname: "Two",
-      type: "WARDEN",
-    },
-  ]);
+  await seedUser(db, {
+    id: 1,
+    email: details.hikerEmail,
+    passwordHash: "hash",
+    name: details.hikerName,
+    surname: details.hikerSurname,
+    phoneNumber: details.hikerPhoneNumber,
+    type: "HIKER",
+  });
+  await seedUser(db, {
+    id: 2,
+    email: "warden.one@example.test",
+    passwordHash: "hash",
+    name: "Warden",
+    surname: "One",
+    type: "WARDEN",
+  });
+  await seedUser(db, {
+    id: 3,
+    email: "employee@example.test",
+    passwordHash: "hash",
+    name: "Employee",
+    surname: "One",
+    type: "EMPLOYEE",
+  });
+  await seedUser(db, {
+    id: 4,
+    email: "warden.two@example.test",
+    passwordHash: "hash",
+    name: "Warden",
+    surname: "Two",
+    type: "WARDEN",
+  });
   const [insertedHike] = await db.insert(hikesTable).values(hike).returning({
     id: hikesTable.id,
     expectedReturnAt: hikesTable.expectedReturnAt,

@@ -1,30 +1,19 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Client } from "@libsql/client";
 import { and, asc, eq } from "drizzle-orm";
 
-import {
-  hikesTable,
-  scheduledNotificationsTable,
-  usersTable,
-} from "#src/db/schema";
+import { hikesTable, scheduledNotificationsTable } from "#src/db/schema";
 import { buildOverdueNotificationJobs } from "#src/hikes/overdue-notifications";
+import { getMockedDatabase } from "../../integration/helpers/db.ts";
 import { resetTestDatabase } from "../../test-database.ts";
+import { seedUser } from "../../utils.ts";
 
 vi.mock("#src/db/database", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return { db, __testClient: client, __testCleanup: cleanup };
+  const { createMockDatabaseModule } =
+    await import("../../integration/helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const {
-  db,
-  __testClient: client,
-  __testCleanup: cleanup,
-} = (await import("#src/db/database")) as unknown as {
-  db: (typeof import("#src/db/database"))["db"];
-  __testClient: Client;
-  __testCleanup: () => void;
-};
+const { db, client, cleanup } = await getMockedDatabase();
 const { completeHike } = await import("#src/hikes/hike-completion");
 
 const ANNA = 1;
@@ -60,26 +49,24 @@ async function statuses(hikeId: number) {
 
 beforeEach(async () => {
   await resetTestDatabase(client);
-  await db.insert(usersTable).values([
-    {
-      id: ANNA,
-      email: "anna@example.com",
-      passwordHash: "hash",
-      name: "Anna",
-      surname: "Alpine",
-      type: "HIKER",
-      phoneNumber: "+39000001",
-    },
-    {
-      id: BRUNO,
-      email: "bruno@example.com",
-      passwordHash: "hash",
-      name: "Bruno",
-      surname: "Neri",
-      type: "HIKER",
-      phoneNumber: "+39000002",
-    },
-  ]);
+  await seedUser(db, {
+    id: ANNA,
+    email: "anna@example.com",
+    passwordHash: "hash",
+    name: "Anna",
+    surname: "Alpine",
+    type: "HIKER",
+    phoneNumber: "+39000001",
+  });
+  await seedUser(db, {
+    id: BRUNO,
+    email: "bruno@example.com",
+    passwordHash: "hash",
+    name: "Bruno",
+    surname: "Neri",
+    type: "HIKER",
+    phoneNumber: "+39000002",
+  });
   await addHike(10, ANNA);
   await addHike(11, ANNA);
   await addHike(12, BRUNO);

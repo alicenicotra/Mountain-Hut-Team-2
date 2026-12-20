@@ -601,13 +601,14 @@ describe("MH-16: staff changes and waiting list", () => {
     async (role) => {
       const { table, source, booking } = await setupSlots(2);
 
-      const cookie = role === "EMPLOYEE"
-        ? employeeCookie
-        : await loginAndGetCookie(
-            app,
-            (await seedRandomUserWithRole(testDb, "WARDEN")).email,
-            TEST_PASSWORD,
-          );
+      const cookie =
+        role === "EMPLOYEE"
+          ? employeeCookie
+          : await loginAndGetCookie(
+              app,
+              (await seedRandomUserWithRole(testDb, "WARDEN")).email,
+              TEST_PASSWORD,
+            );
 
       await testDb.insert(waitingListTable).values({
         userId: otherHiker.id,
@@ -665,9 +666,8 @@ describe("MH-16: staff changes and waiting list", () => {
         method: "PATCH",
         url: `/api/v1/bookings/${booking.id}`,
         headers: { cookie: employeeCookie },
-        payload: operation === "resize"
-          ? { partySize: 2 }
-          : { slotId: target.id },
+        payload:
+          operation === "resize" ? { partySize: 2 } : { slotId: target.id },
       });
 
       expect(res.statusCode).toBe(200);
@@ -681,9 +681,7 @@ describe("MH-16: staff changes and waiting list", () => {
         allocation: [{ tableId: table.id, seats: 2 }],
       });
       expect(offers[0].offerExpiresAt).not.toBeNull();
-      expect(
-        Date.parse(offers[0].offerExpiresAt!),
-      ).toBeGreaterThan(Date.now());
+      expect(Date.parse(offers[0].offerExpiresAt!)).toBeGreaterThan(Date.now());
 
       const rows = await testDb.select().from(reservationsTable);
       expect(rows).toHaveLength(1);
@@ -718,7 +716,8 @@ describe("MH-16: staff changes and waiting list", () => {
 
     expect(res.statusCode).toBe(409);
     expect(res.json()).toEqual({
-      error: "This hiker already has a pending waiting list offer for this time slot",
+      error:
+        "This hiker already has a pending waiting list offer for this time slot",
     });
 
     const rows = await testDb.select().from(reservationsTable);

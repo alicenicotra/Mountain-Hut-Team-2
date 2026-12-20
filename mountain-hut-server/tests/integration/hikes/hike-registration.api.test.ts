@@ -7,31 +7,21 @@ import {
   it,
   vi,
 } from "vitest";
-import type { Client } from "@libsql/client";
-import argon2 from "argon2";
 import { count } from "drizzle-orm";
-import { hikesTable, usersTable } from "#src/db/schema";
+import { buildApp } from "#src/server";
+import { hikesTable } from "#src/db/schema";
+import { loginAndGetCookie } from "../helpers/auth.ts";
+import { getMockedDatabase } from "../helpers/db.ts";
 import { resetTestDatabase } from "../../test-database.ts";
+import { seedUser, TEST_PASSWORD } from "../../utils.ts";
 
 vi.mock("#src/db/database", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return { db, __hikeTestClient: client, __hikeTestCleanup: cleanup };
+  const { createMockDatabaseModule } = await import("../helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const {
-  db: testDb,
-  __hikeTestClient: client,
-  __hikeTestCleanup: cleanup,
-} = (await import("#src/db/database")) as unknown as {
-  db: (typeof import("#src/db/database"))["db"];
-  __hikeTestClient: Client;
-  __hikeTestCleanup: () => void;
-};
-const { buildApp } = await import("#src/server");
-const app = buildApp({ logger: false });
-const PASSWORD = "hike-test-password";
-let passwordHash: string;
+const { db: testDb, client, cleanup } = await getMockedDatabase();
+const app = await buildApp({ logger: false });
 let hikerCookie = "";
 let otherCookie = "";
 let staffCookie = "";
@@ -64,62 +54,58 @@ function request(
   });
 }
 
-async function login(email: string): Promise<string> {
-  const result = await request("POST", "/api/v1/auth/login", "", {
-    email,
-    password: PASSWORD,
-  });
-  expect(result.statusCode).toBe(200);
-  return [result.headers["set-cookie"]]
-    .flat()
-    .filter((value): value is string => typeof value === "string")
-    .map((value) => value.split(";")[0])
-    .join("; ");
-}
-
 beforeAll(async () => {
   await app.ready();
-  passwordHash = await argon2.hash(PASSWORD);
 });
 
 beforeEach(async () => {
   await resetTestDatabase(client);
-  await testDb.insert(usersTable).values([
-    {
-      email: "hiker@example.com",
-      passwordHash,
-      name: "First",
-      surname: "Hiker",
-      type: "HIKER",
-      phoneNumber: "+39000001",
-    },
-    {
-      email: "other@example.com",
-      passwordHash,
-      name: "Other",
-      surname: "Hiker",
-      type: "HIKER",
-      phoneNumber: "+39000002",
-    },
-    {
-      email: "staff@example.com",
-      passwordHash,
-      name: "Hut",
-      surname: "Employee",
-      type: "EMPLOYEE",
-    },
-    {
-      email: "warden@example.com",
-      passwordHash,
-      name: "Hut",
-      surname: "Warden",
-      type: "WARDEN",
-    },
-  ]);
-  hikerCookie = await login("hiker@example.com");
-  otherCookie = await login("other@example.com");
-  staffCookie = await login("staff@example.com");
-  wardenCookie = await login("warden@example.com");
+  await seedUser(testDb, {
+    email: "hiker@example.com",
+    name: "First",
+    surname: "Hiker",
+    type: "HIKER",
+    phoneNumber: "+39000001",
+  });
+  await seedUser(testDb, {
+    email: "other@example.com",
+    name: "Other",
+    surname: "Hiker",
+    type: "HIKER",
+    phoneNumber: "+39000002",
+  });
+  await seedUser(testDb, {
+    email: "staff@example.com",
+    name: "Hut",
+    surname: "Employee",
+    type: "EMPLOYEE",
+  });
+  await seedUser(testDb, {
+    email: "warden@example.com",
+    name: "Hut",
+    surname: "Warden",
+    type: "WARDEN",
+  });
+  hikerCookie = await loginAndGetCookie(
+    app,
+    "hiker@example.com",
+    TEST_PASSWORD,
+  );
+  otherCookie = await loginAndGetCookie(
+    app,
+    "other@example.com",
+    TEST_PASSWORD,
+  );
+  staffCookie = await loginAndGetCookie(
+    app,
+    "staff@example.com",
+    TEST_PASSWORD,
+  );
+  wardenCookie = await loginAndGetCookie(
+    app,
+    "warden@example.com",
+    TEST_PASSWORD,
+  );
 });
 
 afterAll(async () => {

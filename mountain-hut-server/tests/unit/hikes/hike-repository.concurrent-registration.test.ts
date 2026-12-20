@@ -1,30 +1,19 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Client } from "@libsql/client";
 import { asc, eq } from "drizzle-orm";
 
-import {
-  hikesTable,
-  scheduledNotificationsTable,
-  usersTable,
-} from "#src/db/schema";
+import { hikesTable, scheduledNotificationsTable } from "#src/db/schema";
 import { buildOverdueNotificationJobs } from "#src/hikes/overdue-notifications";
+import { getMockedDatabase } from "../../integration/helpers/db.ts";
 import { resetTestDatabase } from "../../test-database.ts";
+import { seedUser } from "../../utils.ts";
 
 vi.mock("#src/db/database", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return { db, __testClient: client, __testCleanup: cleanup };
+  const { createMockDatabaseModule } =
+    await import("../../integration/helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const {
-  db,
-  __testClient: client,
-  __testCleanup: cleanup,
-} = (await import("#src/db/database")) as unknown as {
-  db: (typeof import("#src/db/database"))["db"];
-  __testClient: Client;
-  __testCleanup: () => void;
-};
+const { db, client, cleanup } = await getMockedDatabase();
 const { HikeRepository } = await import("#src/hikes/hike-repository");
 
 const HIKERS = 8;
@@ -44,17 +33,17 @@ function input(i: number) {
 
 beforeEach(async () => {
   await resetTestDatabase(client);
-  await db.insert(usersTable).values(
-    Array.from({ length: HIKERS }, (_, i) => ({
+  for (let i = 0; i < HIKERS; i++) {
+    await seedUser(db, {
       id: i + 1,
       email: `hiker${i}@example.com`,
       passwordHash: "hash",
       name: `Hiker${i}`,
       surname: "Test",
-      type: "HIKER" as const,
+      type: "HIKER",
       phoneNumber: `+3900000${i}`,
-    })),
-  );
+    });
+  }
 });
 
 afterAll(async () => {

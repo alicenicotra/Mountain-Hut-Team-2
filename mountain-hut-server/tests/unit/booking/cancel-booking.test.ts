@@ -97,7 +97,10 @@ describe("cancelBooking (Unit Tests)", () => {
     expect(result).toEqual({ id: 100, status: "CANCELED" });
     expect(mockUpdateSet).toHaveBeenCalledWith({ status: "CANCELED" });
     expect(mockUpdateWhere).toHaveBeenCalledTimes(1);
-    expect(reconcileWaitingListSlot).toHaveBeenCalledWith(expect.anything(), 50);
+    expect(reconcileWaitingListSlot).toHaveBeenCalledWith(
+      expect.anything(),
+      50,
+    );
   });
 
   it("throws 404 if user does not exist", async () => {
