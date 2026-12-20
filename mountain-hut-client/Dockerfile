@@ -12,8 +12,8 @@ RUN npm run build
 # Stage 2: Serve using unprivileged Nginx
 FROM nginxinc/nginx-unprivileged:alpine
 
-COPY --chown=nginx:nginx nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build --chown=nginx:nginx /app/dist /usr/share/nginx/html
+COPY --chown=nginx:nginx --chmod=0444 nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build --chown=root:root --chmod=0555 /app/dist /usr/share/nginx/html
 
 USER nginx
 

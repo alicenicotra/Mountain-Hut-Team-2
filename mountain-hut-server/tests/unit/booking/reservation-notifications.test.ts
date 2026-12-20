@@ -1,4 +1,3 @@
-import type { Client } from "@libsql/client";
 import Fastify, { type FastifyRequest } from "fastify";
 import {
   serializerCompiler,
@@ -14,23 +13,17 @@ import {
   vi,
 } from "vitest";
 import * as schema from "#src/db/schema";
+import { getMockedDatabase } from "../../integration/helpers/db.ts";
 import { resetTestDatabase } from "../../test-database.ts";
+import { seedUser } from "../../utils.ts";
 
 vi.mock("#src/db/database", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return { db, __resNotifTestClient: client, __resNotifTestCleanup: cleanup };
+  const { createMockDatabaseModule } =
+    await import("../../integration/helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const {
-  db: testDb,
-  __resNotifTestClient: client,
-  __resNotifTestCleanup: cleanup,
-} = (await import("#src/db/database")) as unknown as {
-  db: (typeof import("#src/db/database"))["db"];
-  __resNotifTestClient: Client;
-  __resNotifTestCleanup: () => void;
-};
+const { db: testDb, client, cleanup } = await getMockedDatabase();
 
 import { reservationNotificationRoutes } from "#src/booking/routes/reservation-notification-routes";
 import { notifyReservationChange } from "#src/notifications/reservation-change-notification";
@@ -67,35 +60,33 @@ function buildApp(user: FastifyRequest["user"]) {
 beforeEach(async () => {
   await resetTestDatabase(client);
 
-  await testDb.insert(schema.usersTable).values([
-    {
-      id: 1,
-      email: "mario@example.com",
-      passwordHash: "hash",
-      name: "Mario",
-      surname: "Rossi",
-      phoneNumber: "+393331234567",
-      type: "HIKER",
-    },
-    {
-      id: 2,
-      email: "giulia@example.com",
-      passwordHash: "hash",
-      name: "Giulia",
-      surname: "Verdi",
-      phoneNumber: "+393339876543",
-      type: "HIKER",
-    },
-    {
-      id: 3,
-      email: null,
-      passwordHash: null,
-      name: "WalkIn",
-      surname: "Guest",
-      phoneNumber: "+393330009999",
-      type: "THROWAWAY",
-    },
-  ]);
+  await seedUser(testDb, {
+    id: 1,
+    email: "mario@example.com",
+    passwordHash: "hash",
+    name: "Mario",
+    surname: "Rossi",
+    phoneNumber: "+393331234567",
+    type: "HIKER",
+  });
+  await seedUser(testDb, {
+    id: 2,
+    email: "giulia@example.com",
+    passwordHash: "hash",
+    name: "Giulia",
+    surname: "Verdi",
+    phoneNumber: "+393339876543",
+    type: "HIKER",
+  });
+  await seedUser(testDb, {
+    id: 3,
+    email: null,
+    passwordHash: null,
+    name: "WalkIn",
+    surname: "Guest",
+    phoneNumber: "+393330009999",
+    type: "THROWAWAY",
+  });
 
   await testDb.insert(schema.timeSlotTable).values({
     id: 10,

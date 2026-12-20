@@ -1,13 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-vi.mock("#src/waiting-list/offer-engine", () => ({ processWaitingLists: vi.fn() }));
-import { createWaitingListScheduler, WAITING_LIST_CHECK_INTERVAL_MS } from "../../../src/waiting-list/offer-scheduler.ts";
+vi.mock("#src/waiting-list/offer-engine", () => ({
+  processWaitingLists: vi.fn(),
+}));
+import {
+  createWaitingListScheduler,
+  WAITING_LIST_CHECK_INTERVAL_MS,
+} from "../../../src/waiting-list/offer-scheduler.ts";
 
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("waiting-list scheduler", () => {
   it("joins concurrent checks instead of running them twice", async () => {
     let release!: () => void;
-    const process = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
+    const process = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
     const scheduler = createWaitingListScheduler({
       log: { error: vi.fn() },
       process,
@@ -41,7 +53,10 @@ describe("waiting-list scheduler", () => {
   });
   it("logs a failure and allows a subsequent check", async () => {
     const error = vi.fn();
-    const process = vi.fn().mockRejectedValueOnce(new Error("db failure")).mockResolvedValue([]);
+    const process = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("db failure"))
+      .mockResolvedValue([]);
     const scheduler = createWaitingListScheduler({
       log: { error },
       process,

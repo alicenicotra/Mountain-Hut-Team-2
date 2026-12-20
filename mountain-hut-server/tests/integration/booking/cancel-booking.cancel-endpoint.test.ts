@@ -7,8 +7,8 @@ import {
   it,
   vi,
 } from "vitest";
-import argon2 from "argon2";
 import { and, eq } from "drizzle-orm";
+import { buildApp } from "#src/server";
 import {
   allergensTable,
   reservationNotificationsTable,
@@ -17,12 +17,12 @@ import {
   tableAvailabilityTable,
   tablesTable,
   timeSlotTable,
-  usersTable,
 } from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
 import { loginAndGetCookie } from "../helpers/auth.ts";
 import { romeDate } from "../helpers/date.ts";
 import { getMockedDatabase } from "../helpers/db.ts";
+import { seedUser, TEST_PASSWORD } from "../../utils.ts";
 
 // Exercise real DELETE /api/v1/bookings/:bookingId endpoint against isolated SQLite database.
 vi.mock("#src/db/database", async () => {
@@ -35,51 +35,45 @@ const { SmtpEmailSender } = await import("#src/notifications/sender");
 const mail = vi
   .spyOn(SmtpEmailSender.prototype, "send")
   .mockResolvedValue(undefined);
-const { buildApp } = await import("#src/server");
-const app = buildApp({ logger: false });
-
-const TEST_PASSWORD = "test-password-cancel-106";
-let passwordHash = "";
+const app = await buildApp({ logger: false });
 
 const futureDate = romeDate(5);
 const pastDate = romeDate(-5);
 
 async function resetFixture() {
   await resetTestDatabase(client);
-  await testDb.insert(usersTable).values([
-    {
-      id: 1,
-      email: "hiker1@example.test",
-      passwordHash,
-      name: "Alice",
-      surname: "Hiker",
-      type: "HIKER",
-    },
-    {
-      id: 2,
-      email: "hiker2@example.test",
-      passwordHash,
-      name: "Bob",
-      surname: "Hiker",
-      type: "HIKER",
-    },
-    {
-      id: 3,
-      email: "staff@example.test",
-      passwordHash,
-      name: "Charlie",
-      surname: "Staff",
-      type: "EMPLOYEE",
-    },
-    {
-      id: 4,
-      email: "warden@example.test",
-      passwordHash,
-      name: "Diane",
-      surname: "Warden",
-      type: "WARDEN",
-    },
-  ]);
+  await seedUser(testDb, {
+    id: 1,
+    email: "hiker1@example.test",
+    phoneNumber: null,
+    name: "Alice",
+    surname: "Hiker",
+    type: "HIKER",
+  });
+  await seedUser(testDb, {
+    id: 2,
+    email: "hiker2@example.test",
+    phoneNumber: null,
+    name: "Bob",
+    surname: "Hiker",
+    type: "HIKER",
+  });
+  await seedUser(testDb, {
+    id: 3,
+    email: "staff@example.test",
+    phoneNumber: null,
+    name: "Charlie",
+    surname: "Staff",
+    type: "EMPLOYEE",
+  });
+  await seedUser(testDb, {
+    id: 4,
+    email: "warden@example.test",
+    phoneNumber: null,
+    name: "Diane",
+    surname: "Warden",
+    type: "WARDEN",
+  });
   await testDb.insert(tablesTable).values([
     { id: 1, code: "T1", seats: 2 },
     { id: 2, code: "T2", seats: 4 },
@@ -120,13 +114,13 @@ async function deleteBooking(bookingId: number | string, cookie?: string) {
 }
 
 beforeAll(async () => {
-  passwordHash = await argon2.hash(TEST_PASSWORD);
-  await resetFixture();
+  await app.ready();
 });
 
 afterAll(async () => {
   await app.close();
   mail.mockRestore();
+  client.close();
   cleanup();
 });
 
@@ -203,10 +197,7 @@ describe("MH-106: DELETE /api/v1/bookings/:bookingId — Cancel a booking API", 
         .select()
         .from(reservationsTable)
         .where(
-          and(
-            eq(reservationsTable.userId, 1),
-            eq(reservationsTable.slotId, 1),
-          ),
+          and(eq(reservationsTable.userId, 1), eq(reservationsTable.slotId, 1)),
         );
       expect(canceledRows).toHaveLength(2);
       expect(canceledRows.every((row) => row.status === "CANCELED")).toBe(true);
@@ -253,7 +244,9 @@ describe("MH-106: DELETE /api/v1/bookings/:bookingId — Cancel a booking API", 
 
         expect(res.statusCode).toBe(500);
         expect(reservation.status).toBe("PLACED");
-        expect(await testDb.select().from(reservationNotificationsTable)).toEqual([]);
+        expect(
+          await testDb.select().from(reservationNotificationsTable),
+        ).toEqual([]);
         expect(mail).not.toHaveBeenCalled();
       } finally {
         await client.execute("DROP TRIGGER IF EXISTS mh252_notifications_down");

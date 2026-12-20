@@ -7,12 +7,13 @@ import {
   it,
   vi,
 } from "vitest";
-import argon2 from "argon2";
 import { eq } from "drizzle-orm";
-import { hikesTable, usersTable } from "#src/db/schema";
+import { buildApp } from "#src/server";
+import { hikesTable } from "#src/db/schema";
 import { resetTestDatabase } from "../../test-database.ts";
 import { loginAndGetCookie } from "../helpers/auth.ts";
 import { getMockedDatabase } from "../helpers/db.ts";
+import { seedUser, TEST_PASSWORD } from "../../utils.ts";
 
 vi.mock("#src/db/database", async () => {
   const { createMockDatabaseModule } = await import("../helpers/db.ts");
@@ -20,11 +21,8 @@ vi.mock("#src/db/database", async () => {
 });
 
 const { db: testDb, client, cleanup } = await getMockedDatabase();
-const { buildApp } = await import("#src/server");
-const app = buildApp({ logger: false });
+const app = await buildApp({ logger: false });
 
-const PASSWORD = "hike-completion-password";
-let passwordHash: string;
 let hikerCookie = "";
 let otherCookie = "";
 let staffCookie = "";
@@ -41,10 +39,6 @@ function request(
     headers: cookie ? { cookie } : {},
     ...(body ? { payload: body } : {}),
   });
-}
-
-async function login(email: string): Promise<string> {
-  return loginAndGetCookie(app, email, PASSWORD);
 }
 
 async function insertHike(
@@ -71,39 +65,45 @@ async function insertHike(
 
 beforeAll(async () => {
   await app.ready();
-  passwordHash = await argon2.hash(PASSWORD);
 });
 
 beforeEach(async () => {
   await resetTestDatabase(client);
-  await testDb.insert(usersTable).values([
-    {
-      email: "hiker@example.com",
-      passwordHash,
-      name: "First",
-      surname: "Hiker",
-      type: "HIKER",
-      phoneNumber: "+39000001",
-    },
-    {
-      email: "other@example.com",
-      passwordHash,
-      name: "Other",
-      surname: "Hiker",
-      type: "HIKER",
-      phoneNumber: "+39000002",
-    },
-    {
-      email: "staff@example.com",
-      passwordHash,
-      name: "Hut",
-      surname: "Employee",
-      type: "EMPLOYEE",
-    },
-  ]);
-  hikerCookie = await login("hiker@example.com");
-  otherCookie = await login("other@example.com");
-  staffCookie = await login("staff@example.com");
+  await seedUser(testDb, {
+    email: "hiker@example.com",
+    name: "First",
+    surname: "Hiker",
+    type: "HIKER",
+    phoneNumber: "+39000001",
+  });
+  await seedUser(testDb, {
+    email: "other@example.com",
+    name: "Other",
+    surname: "Hiker",
+    type: "HIKER",
+    phoneNumber: "+39000002",
+  });
+  await seedUser(testDb, {
+    email: "staff@example.com",
+    name: "Hut",
+    surname: "Employee",
+    type: "EMPLOYEE",
+  });
+  hikerCookie = await loginAndGetCookie(
+    app,
+    "hiker@example.com",
+    TEST_PASSWORD,
+  );
+  otherCookie = await loginAndGetCookie(
+    app,
+    "other@example.com",
+    TEST_PASSWORD,
+  );
+  staffCookie = await loginAndGetCookie(
+    app,
+    "staff@example.com",
+    TEST_PASSWORD,
+  );
 });
 
 afterAll(async () => {

@@ -7,13 +7,12 @@ import {
   it,
   vi,
 } from "vitest";
-import argon2 from "argon2";
 import { asc, eq } from "drizzle-orm";
+import { buildApp } from "#src/server";
 import {
   allergensTable,
   reservationAllergensTable,
   reservationsTable,
-  usersTable,
   timeSlotTable,
   tablesTable,
   tableAvailabilityTable,
@@ -22,6 +21,7 @@ import { resetTestDatabase } from "../../test-database.ts";
 import { loginAndGetCookie } from "../helpers/auth.ts";
 import { romeDate } from "../helpers/date.ts";
 import { getMockedDatabase } from "../helpers/db.ts";
+import { seedUser, TEST_PASSWORD } from "../../utils.ts";
 
 // Exercise the real PATCH HTTP route and service against an isolated SQLite DB.
 // Never touch local.db or the development seed database.
@@ -35,43 +35,34 @@ const { SmtpEmailSender } = await import("#src/notifications/sender");
 const mail = vi
   .spyOn(SmtpEmailSender.prototype, "send")
   .mockResolvedValue(undefined);
-const { buildApp } = await import("#src/server");
-const app = buildApp({ logger: false });
-
-const TEST_PASSWORD = "mh46-test-password";
-let passwordHash = "";
+const app = await buildApp({ logger: false });
 
 const futureDate = romeDate(5);
 const pastDate = romeDate(-5);
 
 async function resetFixture() {
   await resetTestDatabase(client);
-  await testDb.insert(usersTable).values([
-    {
-      id: 1,
-      email: "first@example.test",
-      passwordHash,
-      name: "First",
-      surname: "Hiker",
-      type: "HIKER",
-    },
-    {
-      id: 2,
-      email: "second@example.test",
-      passwordHash,
-      name: "Second",
-      surname: "Hiker",
-      type: "HIKER",
-    },
-    {
-      id: 3,
-      email: "staff@example.test",
-      passwordHash,
-      name: "Staff",
-      surname: "Member",
-      type: "EMPLOYEE",
-    },
-  ]);
+  await seedUser(testDb, {
+    id: 1,
+    email: "first@example.test",
+    name: "First",
+    surname: "Hiker",
+    type: "HIKER",
+  });
+  await seedUser(testDb, {
+    id: 2,
+    email: "second@example.test",
+    name: "Second",
+    surname: "Hiker",
+    type: "HIKER",
+  });
+  await seedUser(testDb, {
+    id: 3,
+    email: "staff@example.test",
+    name: "Staff",
+    surname: "Member",
+    type: "EMPLOYEE",
+  });
   await testDb.insert(tablesTable).values([
     { id: 1, code: "T1", seats: 2 },
     { id: 2, code: "T2", seats: 4 },
@@ -145,7 +136,6 @@ async function reservations() {
 }
 
 beforeAll(async () => {
-  passwordHash = await argon2.hash(TEST_PASSWORD);
   await app.ready();
 });
 

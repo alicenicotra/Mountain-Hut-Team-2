@@ -78,7 +78,8 @@ function setupTransaction({
       return {
         from: vi.fn(() => ({
           where: vi.fn(() => {
-            if (currentIndex === 3) return Promise.resolve(results[currentIndex]);
+            if (currentIndex === 3)
+              return Promise.resolve(results[currentIndex]);
             return {
               limit: vi.fn().mockResolvedValue(results[currentIndex]),
             };
@@ -106,7 +107,12 @@ describe("cancelBookingByWardenWithDetails", () => {
   });
 
   it("cancels every table row and returns the staff list item without tables", async () => {
-    const secondRow = { ...placedReservation, id: 21, tableId: 4, partySize: 3 };
+    const secondRow = {
+      ...placedReservation,
+      id: 21,
+      tableId: 4,
+      partySize: 3,
+    };
     const { updateSet, updateWhere } = setupTransaction({
       rows: [placedReservation, secondRow],
       allergens: [

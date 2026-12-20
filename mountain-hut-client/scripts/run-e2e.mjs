@@ -13,6 +13,8 @@ const client = fileURLToPath(new URL('../', import.meta.url))
 const server = resolve(client, '../mountain-hut-server')
 const args = process.argv.slice(2)
 const windows = process.platform === 'win32'
+const windowsSystemDirectory = 'C:\\Windows\\System32'
+const windowsTaskkill = join(windowsSystemDirectory, 'taskkill.exe')
 const npmCli = process.env.npm_execpath
 const diagnosticDir = join(client, 'test-results', 'server-logs')
 const children = new Set()
@@ -58,8 +60,14 @@ async function stop(service, signal = 'SIGTERM') {
     } else if (alive(service)) {
       // Windows has no POSIX process-group signals. Kill the full tree.
       await new Promise((resolve, reject) => {
-        const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
-          stdio: 'ignore', windowsHide: true,
+        const killer = spawn(windowsTaskkill, ['/PID', String(child.pid), '/T', '/F'], {
+          stdio: 'ignore',
+          windowsHide: true,
+          env: {
+            ...process.env,
+            PATH: windowsSystemDirectory,
+            Path: windowsSystemDirectory,
+          },
         })
         killer.once('error', reject)
         killer.once('exit', code => {

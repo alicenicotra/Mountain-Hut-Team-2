@@ -1,23 +1,16 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Client } from "@libsql/client";
-import { hikesTable, usersTable } from "#src/db/schema";
+import { hikesTable } from "#src/db/schema";
+import { getMockedDatabase } from "../../integration/helpers/db.ts";
 import { resetTestDatabase } from "../../test-database.ts";
+import { seedUser } from "../../utils.ts";
 
 vi.mock("#src/db/database", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return { db, __testClient: client, __testCleanup: cleanup };
+  const { createMockDatabaseModule } =
+    await import("../../integration/helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const {
-  db,
-  __testClient: client,
-  __testCleanup: cleanup,
-} = (await import("#src/db/database")) as unknown as {
-  db: (typeof import("#src/db/database"))["db"];
-  __testClient: Client;
-  __testCleanup: () => void;
-};
+const { db, client, cleanup } = await getMockedDatabase();
 const { HikeRepository } = await import("#src/hikes/hike-repository");
 
 const now = new Date("2030-06-15T12:00:00.000Z");
@@ -32,7 +25,7 @@ const base = {
 
 beforeEach(async () => {
   await resetTestDatabase(client);
-  await db.insert(usersTable).values({
+  await seedUser(db, {
     id: 1,
     email: "hiker@example.com",
     passwordHash: "hash",

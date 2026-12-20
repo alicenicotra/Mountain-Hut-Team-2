@@ -165,7 +165,9 @@ export default function WaitingList({ entries, onStart, onDone, onFailed }: Wait
 
   return (
     <>
-      <ul className="space-y-4">{[...entries].sort(byUrgency).map(renderEntry)}</ul>
+      <ul className="space-y-4">
+        {[...entries].sort(byUrgency).map((entry, index) => renderEntry(entry, index))}
+      </ul>
 
       <ConfirmDialog
         open={confirming !== null}

@@ -55,7 +55,10 @@ export function emergencyDetailsText(details: EmergencyDetails, timeZone?: strin
       (member, i) => `Member ${i + 1}: ${fullName(member)}, phone ${member.phoneNumber ?? NOT_PROVIDED}`,
     ),
     `Destination: ${details.destination}`,
-    `Route: ${details.routeDescription.replace(/\s*\n\s*/g, " / ")}`,
+    `Route: ${details.routeDescription
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .join(" / ")}`,
     `Passage points: ${details.intermediatePoints.length > 0 ? details.intermediatePoints.join(" → ") : "None"}`,
     `Departure: ${time(details.departureAt)}`,
     `Expected return: ${time(details.expectedReturnAt)}`,

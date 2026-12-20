@@ -7,15 +7,12 @@ import {
   it,
   vi,
 } from "vitest";
-import type { Client } from "@libsql/client";
-import argon2 from "argon2";
-import {
-  allergensTable,
-  dishAllergenTable,
-  dishesTable,
-  usersTable,
-} from "#src/db/schema";
+import { allergensTable, dishAllergenTable, dishesTable } from "#src/db/schema";
+import { buildApp } from "#src/server";
+import { loginAndGetCookie } from "../helpers/auth.ts";
+import { getMockedDatabase } from "../helpers/db.ts";
 import { resetTestDatabase } from "../../test-database.ts";
+import { seedUser, TEST_PASSWORD } from "../../utils.ts";
 
 /**
  * MH-135: integration tests for MH-11 (view meal details), through the real
@@ -25,24 +22,13 @@ import { resetTestDatabase } from "../../test-database.ts";
  * Dishes and allergens have no API yet, so they are inserted as the catalog.
  */
 vi.mock("#src/db/database", async () => {
-  const { createIsolatedTestDatabase } = await import("../../test-database.ts");
-  const { db, client, cleanup } = createIsolatedTestDatabase();
-  return { db, __testClient: client, __testCleanup: cleanup };
+  const { createMockDatabaseModule } = await import("../helpers/db.ts");
+  return createMockDatabaseModule();
 });
 
-const {
-  db,
-  __testClient: client,
-  __testCleanup: cleanup,
-} = (await import("#src/db/database")) as unknown as {
-  db: (typeof import("#src/db/database"))["db"];
-  __testClient: Client;
-  __testCleanup: () => void;
-};
-const { buildApp } = await import("#src/server");
-const app = buildApp({ logger: false });
+const { db, client, cleanup } = await getMockedDatabase();
+const app = await buildApp({ logger: false });
 
-const PASSWORD = "meal-flow-test";
 const nextYear = new Date().getUTCFullYear() + 1;
 const DAY = `${nextYear}-07-15`;
 let staff = "";
@@ -53,19 +39,6 @@ const GLUTEN = 2;
 const POLENTA = 1; // MAIN, no allergens
 const STRUDEL = 2; // DESSERT, milk + gluten
 const TAGLIERE = 3; // APPETIZER, milk
-
-async function login(email: string) {
-  const response = await app.inject({
-    method: "POST",
-    url: "/api/v1/auth/login",
-    payload: { email, password: PASSWORD },
-  });
-  expect(response.statusCode).toBe(200);
-  return [response.headers["set-cookie"]]
-    .flat()
-    .map((c) => String(c).split(";")[0])
-    .join("; ");
-}
 
 async function createMenu(name: string, dishes: number[]) {
   const response = await app.inject({
@@ -98,23 +71,18 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await resetTestDatabase(client);
-  const passwordHash = await argon2.hash(PASSWORD);
-  await db.insert(usersTable).values([
-    {
-      email: "staff@meal.test",
-      passwordHash,
-      name: "Erin",
-      surname: "Staff",
-      type: "EMPLOYEE",
-    },
-    {
-      email: "anna@meal.test",
-      passwordHash,
-      name: "Anna",
-      surname: "Alpine",
-      type: "HIKER",
-    },
-  ]);
+  await seedUser(db, {
+    email: "staff@meal.test",
+    name: "Erin",
+    surname: "Staff",
+    type: "EMPLOYEE",
+  });
+  await seedUser(db, {
+    email: "anna@meal.test",
+    name: "Anna",
+    surname: "Alpine",
+    type: "HIKER",
+  });
   await db.insert(allergensTable).values([
     { id: MILK, name: "Milk" },
     { id: GLUTEN, name: "Gluten" },
@@ -139,7 +107,7 @@ beforeEach(async () => {
     { dishId: STRUDEL, allergenId: GLUTEN },
     { dishId: TAGLIERE, allergenId: MILK },
   ]);
-  staff = await login("staff@meal.test");
+  staff = await loginAndGetCookie(app, "staff@meal.test", TEST_PASSWORD);
 });
 
 afterAll(async () => {
@@ -273,7 +241,7 @@ describe("MH-11 view meal details: menus defined by staff, read by a guest", () 
     expect((await createSlot(DAY, "12:00", "14:00", [alpino])).statusCode).toBe(
       201,
     );
-    const hiker = await login("anna@meal.test");
+    const hiker = await loginAndGetCookie(app, "anna@meal.test", TEST_PASSWORD);
 
     const guest = await getMeals(DAY);
     const asHiker = await app.inject({
